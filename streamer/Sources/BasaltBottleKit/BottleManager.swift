@@ -238,7 +238,7 @@ public struct ProcessBottleCommandRunner: BottleCommandRunning {
         // the Process we launched has already terminated. A temporary regular
         // file lets us wait only for the direct child and then read its output.
         let outputURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("BasaltVR-command-\(UUID().uuidString).log")
+            .appendingPathComponent("TrailBridgeVR-command-\(UUID().uuidString).log")
         guard FileManager.default.createFile(
             atPath: outputURL.path, contents: nil,
             attributes: [.posixPermissions: 0o600]) else {

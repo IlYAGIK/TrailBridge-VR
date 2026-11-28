@@ -9,6 +9,8 @@ All notable changes to TrailBridge VR are documented here.
   streamer shows that image the right way up; before, the runtime rejected every such frame.
 - When the runtime rejects a layer's image rect, the session log says once which rect and image
   size the game sent.
+- Saved session logs, metrics and diagnostic reports, and the logs of Wine commands, are named
+  TrailBridgeVR instead of BasaltVR.
 
 ## 0.2.3 — 2026-11-27
 

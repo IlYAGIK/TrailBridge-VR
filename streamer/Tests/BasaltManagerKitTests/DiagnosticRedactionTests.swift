@@ -92,8 +92,8 @@ final class DiagnosticRedactionTests: XCTestCase {
             "/Users/adam/Games/file": "/Users/[user]/Games/file",
             #"C:\users\José\Documents"#: #"C:\users\[user]\Documents"#,
             // The per-user temporary folder is as good as a name.
-            "/private/var/folders/8k/2x4zr1tn0ld5xq_wq8kzk9mh0000gn/T/BasaltVR-command-1.log":
-                "/private/var/folders/[user]/T/BasaltVR-command-1.log",
+            "/private/var/folders/8k/2x4zr1tn0ld5xq_wq8kzk9mh0000gn/T/TrailBridgeVR-command-1.log":
+                "/private/var/folders/[user]/T/TrailBridgeVR-command-1.log",
             // Shared folders name nobody.
             "/Users/Shared/Steam/steamapps": "/Users/Shared/Steam/steamapps",
             #"C:\users\Public\Documents\Steam"#: #"C:\users\Public\Documents\Steam"#,

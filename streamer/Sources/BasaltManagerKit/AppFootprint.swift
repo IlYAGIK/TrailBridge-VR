@@ -269,8 +269,9 @@ public enum AppFootprint {
     }
 
     /// `basalt-manager-….control` (a streaming session's link to the game)
-    /// and `BasaltVR-command-….log` (a Wine command's output) in the
-    /// temporary folder; with `olderThan`, only those last changed before it.
+    /// and `TrailBridgeVR-command-….log` (a Wine command's output; earlier
+    /// versions named it `BasaltVR-command-….log`) in the temporary folder;
+    /// with `olderThan`, only those last changed before it.
     public static func temporaryFiles(in directory: URL, olderThan cutoff: Date?,
                                       fileManager: FileManager = .default) -> [URL] {
         guard let names = try? fileManager.contentsOfDirectory(atPath: directory.path) else {
@@ -278,7 +279,8 @@ public enum AppFootprint {
         }
         return names.filter {
             ($0.hasPrefix("basalt-manager-") && $0.hasSuffix(".control"))
-                || ($0.hasPrefix("BasaltVR-command-") && $0.hasSuffix(".log"))
+                || (($0.hasPrefix("TrailBridgeVR-command-") || $0.hasPrefix("BasaltVR-command-"))
+                    && $0.hasSuffix(".log"))
         }
         .sorted()
         .map { directory.appendingPathComponent($0) }

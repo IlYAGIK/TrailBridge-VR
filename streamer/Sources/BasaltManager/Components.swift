@@ -1058,7 +1058,7 @@ enum FilePanels {
     }
 
     /// Asks where to save an export. `baseName` gets a local timestamp and
-    /// `fileExtension`, e.g. "BasaltVR-session-2026-10-09-2130.log".
+    /// `fileExtension`, e.g. "TrailBridgeVR-session-2026-10-09-2130.log".
     static func saveFile(title: String, baseName: String, fileExtension: String) -> URL? {
         let panel = NSSavePanel()
         panel.title = title

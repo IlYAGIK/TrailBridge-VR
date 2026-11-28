@@ -639,7 +639,7 @@ struct DiagnosticReportSheet: View {
 
     private func save(asJSON: Bool) {
         guard reportIsCurrent, let report, let url = FilePanels.saveFile(
-            title: L(.diagnosticsSaveTitle), baseName: "BasaltVR-diagnostics",
+            title: L(.diagnosticsSaveTitle), baseName: "TrailBridgeVR-diagnostics",
             fileExtension: asJSON ? "json" : "md") else { return }
         do {
             let text = asJSON ? try report.json(redactedWith: redactor) : markdown

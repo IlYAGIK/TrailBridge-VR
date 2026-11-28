@@ -21,7 +21,9 @@ final class AppFootprintTests: XCTestCase {
         try makeFile(fixture.userCache.appendingPathComponent("org.winehq.wine/com.apple.metal/cache"))
         try makeFile(fixture.userCache.appendingPathComponent("com.other.app/cache"))
         try makeFile(fixture.temporary.appendingPathComponent("basalt-manager-1.control"))
-        try makeFile(fixture.temporary.appendingPathComponent("BasaltVR-command-2.log"))
+        try makeFile(fixture.temporary.appendingPathComponent("TrailBridgeVR-command-2.log"))
+        // As versions before 0.2.4 named a Wine command's output.
+        try makeFile(fixture.temporary.appendingPathComponent("BasaltVR-command-3.log"))
         try makeFile(fixture.temporary.appendingPathComponent("someone-else.log"))
         let upstream = library.appendingPathComponent("Application Support/BasaltVR/Profiles/cli.json")
         try makeFile(upstream)
@@ -37,7 +39,8 @@ final class AppFootprintTests: XCTestCase {
                        ["learning.json", "\(bundleID).plist", "manager-preferences.json"])
         XCTAssertEqual(byGroup[.systemCaches],
                        ["\(bundleID)", "\(bundleID).savedState", "org.winehq.wine"])
-        XCTAssertEqual(byGroup[.temporaryFiles], ["BasaltVR-command-2.log", "basalt-manager-1.control"])
+        XCTAssertEqual(byGroup[.temporaryFiles],
+                       ["BasaltVR-command-3.log", "TrailBridgeVR-command-2.log", "basalt-manager-1.control"])
         XCTAssertGreaterThanOrEqual(AppFootprint.totalBytes(items, in: .games), 8192)
 
         XCTAssertTrue(AppFootprint.remove(items).isEmpty)
