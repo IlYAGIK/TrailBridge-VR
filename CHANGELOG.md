@@ -11,9 +11,9 @@ All notable changes to TrailBridge VR are documented here.
   size the game sent.
 - Saved session logs, metrics and diagnostic reports, and the logs of Wine commands, are named
   TrailBridgeVR instead of BasaltVR.
-- Add Steam Game lists Gunman Contracts - Stand Alone, Beat Saber and SUPERHOT VR as verified in the
-  headset, and the README lists them among the tested games. All three were tested as games added
-  from a folder.
+- Add Steam Game lists four more games as verified in the headset: Electrician Simulator VR, already
+  among the README's tested games, and Gunman Contracts - Stand Alone, Beat Saber and SUPERHOT VR,
+  which the README now lists too. These three were tested as games added from a folder.
 
 ## 0.2.3 — 2026-11-27
 

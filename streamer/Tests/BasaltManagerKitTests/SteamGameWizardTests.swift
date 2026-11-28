@@ -388,13 +388,14 @@ final class SteamGameWizardTests: XCTestCase {
 
     func testCatalogContainsExactlyTwoVerifiedGamesAndUnverifiedOther() {
         XCTAssertEqual(SteamCatalogGame.verified.map(\.appID),
-                       ["2669380", "1032430", "667970", "1592190", "629730", "2314160", "611670",
-                        "2421750", "620980", "617830"])
-        XCTAssertEqual(SteamCatalogGame.all.filter(\.isVerified).count, 10)
+                       ["2669380", "1032430", "667970", "1592190", "629730", "3256020", "2314160",
+                        "611670", "2421750", "620980", "617830"])
+        XCTAssertEqual(SteamCatalogGame.all.filter(\.isVerified).count, 11)
         // These start their own OpenXR loader; the others need OpenComposite.
         XCTAssertEqual(SteamCatalogGame.verified.filter { !$0.needsOpenVR }.map(\.name),
-                       ["BONELAB", "Tactical Assault VR", "Gunman Contracts - Stand Alone", "Beat Saber"])
-        XCTAssertEqual(Set(SteamCatalogGame.verified.compactMap(\.environmentName)).count, 10)
+                       ["BONELAB", "Electrician Simulator VR", "Tactical Assault VR",
+                        "Gunman Contracts - Stand Alone", "Beat Saber"])
+        XCTAssertEqual(Set(SteamCatalogGame.verified.compactMap(\.environmentName)).count, 11)
         XCTAssertTrue(SteamCatalogGame.verified.allSatisfy {
             $0.verifiedIn == VerifiedMonth(year: 2026, month: 11)
         })

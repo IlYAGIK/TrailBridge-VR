@@ -442,6 +442,7 @@ final class StringsJA: LocalizationTable {
         .wizardVTOLNote: "Mac mini M4とQuest 3で確認済み：ボットとの飛行、両目表示。TrailBridgeがゲームの描画設定を自動で変更します。変更しないと右目が黒くなります。",
         .wizardBonelabNote: "Mac mini M4とQuest 3で確認済み：ゲーム自身のOpenXRで起動・プレイ。短いセッションで確認。",
         .wizardBladeSorceryNote: "Mac mini M4とQuest 3で確認済み：メニューとプレイ。短いセッションで確認。",
+        .wizardElectricianNote: "Mac mini M4とQuest 3で確認済み：ゲーム自身のOpenXRで起動・プレイ。オープニング動画にはGStreamerが必要です。「セットアップ」ページで確認できます。",
         .wizardTacticalAssaultNote: "Mac mini M4とQuest 3で確認済み：ゲーム自身のOpenXRで起動し、12分間プレイ。",
         .wizardSkyrimNote: "Mac mini M4とQuest 3で確認済み：OpenCompositeで起動・プレイ、72 fpsで安定。短いセッションで確認。",
         .wizardGunmanContractsNote: "Mac mini M4とQuest 3で確認済み：ゲーム自身のOpenXRで起動し、50分間プレイ。",

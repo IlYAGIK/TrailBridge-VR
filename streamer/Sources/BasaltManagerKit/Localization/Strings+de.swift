@@ -442,6 +442,7 @@ final class StringsDE: LocalizationTable {
         .wizardVTOLNote: "Auf Mac mini M4 und Quest 3 geprüft: Flug mit Bots, beide Augen. TrailBridge ändert die Darstellungseinstellung des Spiels selbst; ohne sie bleibt das rechte Auge schwarz.",
         .wizardBonelabNote: "Auf Mac mini M4 und Quest 3 geprüft: Start und Spiel über das eigene OpenXR des Spiels. In kurzen Sitzungen getestet.",
         .wizardBladeSorceryNote: "Auf Mac mini M4 und Quest 3 geprüft: Menü und Spiel. In kurzen Sitzungen getestet.",
+        .wizardElectricianNote: "Auf Mac mini M4 und Quest 3 geprüft: Start und Spiel über das eigene OpenXR des Spiels. Das Intro-Video braucht GStreamer; die Seite „Einrichtung“ prüft das.",
         .wizardTacticalAssaultNote: "Auf Mac mini M4 und Quest 3 geprüft: Start und eine 12-minütige Sitzung über das eigene OpenXR des Spiels.",
         .wizardSkyrimNote: "Auf Mac mini M4 und Quest 3 geprüft: Start und Spiel über OpenComposite mit stabilen 72 fps. In einer kurzen Sitzung getestet.",
         .wizardGunmanContractsNote: "Auf Mac mini M4 und Quest 3 geprüft: Start und eine 50-minütige Sitzung über das eigene OpenXR des Spiels.",

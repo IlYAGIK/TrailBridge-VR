@@ -442,6 +442,7 @@ final class StringsKO: LocalizationTable {
         .wizardVTOLNote: "Mac mini M4와 Quest 3에서 확인됨: 봇과 비행, 양쪽 눈 표시. TrailBridge가 게임의 렌더링 설정을 직접 바꿔요. 바꾸지 않으면 오른쪽 눈이 검게 보여요.",
         .wizardBonelabNote: "Mac mini M4와 Quest 3에서 확인됨: 게임 자체 OpenXR로 실행 및 플레이. 짧은 세션으로 확인했어요.",
         .wizardBladeSorceryNote: "Mac mini M4와 Quest 3에서 확인됨: 메뉴와 플레이. 짧은 세션으로 확인했어요.",
+        .wizardElectricianNote: "Mac mini M4와 Quest 3에서 확인됨: 게임 자체 OpenXR로 실행 및 플레이. 인트로 동영상에는 GStreamer가 필요하며 “준비” 페이지에서 확인할 수 있어요.",
         .wizardTacticalAssaultNote: "Mac mini M4와 Quest 3에서 확인됨: 게임 자체 OpenXR로 실행해 12분 동안 플레이했어요.",
         .wizardSkyrimNote: "Mac mini M4와 Quest 3에서 확인됨: OpenComposite로 실행 및 플레이, 72 fps로 안정적이에요. 짧은 세션으로 확인했어요.",
         .wizardGunmanContractsNote: "Mac mini M4와 Quest 3에서 확인됨: 게임 자체 OpenXR로 실행해 50분 동안 플레이했어요.",

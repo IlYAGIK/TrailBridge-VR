@@ -292,7 +292,8 @@ final class GameFolderScanTests: XCTestCase {
         // The verified games' environments are reserved even before they exist.
         XCTAssertEqual(GameFolderScan.reservedEnvironmentNames,
                        ["brutalistick-vr", "blood-trail", "vtol-vr", "bonelab", "blade-sorcery",
-                        "tactical-assault-vr", "skyrim-vr", "gunman-contracts", "beat-saber", "superhot-vr"])
+                        "electrician-simulator-vr", "tactical-assault-vr", "skyrim-vr", "gunman-contracts",
+                        "beat-saber", "superhot-vr"])
         XCTAssertEqual(GameFolderScan.environmentName(for: "Blood Trail", taken: []), "blood-trail-2")
         XCTAssertEqual(GameFolderScan.environmentName(for: "BRUTALISTICK VR", taken: ["brutalistick-vr-2"]),
                        "brutalistick-vr-3")

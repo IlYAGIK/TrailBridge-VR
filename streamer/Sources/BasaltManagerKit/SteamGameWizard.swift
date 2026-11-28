@@ -55,6 +55,10 @@ public struct SteamCatalogGame: Identifiable, Equatable, Sendable {
               environmentName: "bonelab", needsOpenVR: false, verifiedIn: november2026),
         .init(id: "629730", name: "Blade & Sorcery", appID: "629730",
               environmentName: "blade-sorcery", needsOpenVR: true, verifiedIn: november2026),
+        // Electrician Simulator VR runs its own OpenXR loader; its intro
+        // video needs GStreamer, which the Setup page checks for.
+        .init(id: "3256020", name: "Electrician Simulator VR", appID: "3256020",
+              environmentName: "electrician-simulator-vr", needsOpenVR: false, verifiedIn: november2026),
         // Tactical Assault VR runs its own OpenXR loader too.
         .init(id: "2314160", name: "Tactical Assault VR", appID: "2314160",
               environmentName: "tactical-assault-vr", needsOpenVR: false, verifiedIn: november2026),
