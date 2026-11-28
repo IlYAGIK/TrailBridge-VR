@@ -181,6 +181,70 @@ final class RuntimeStereoComposerTests: XCTestCase {
         XCTAssertGreaterThan(bytes[6], 240)
     }
 
+    func testSourceRectKeepsAFlippedAxis() {
+        // OpenComposite passes an OpenVR game's flipped bounds as a rect that
+        // starts at the far edge with a negative extent.
+        XCTAssertEqual(RuntimeStereoComposer.sourceRect((x: 0, y: 1408, width: 1344, height: -1408)),
+                       SIMD4<Float>(0, 1408, 1344, -1408))
+        XCTAssertEqual(RuntimeStereoComposer.sourceRect((x: 672, y: 0, width: 672, height: 704)),
+                       SIMD4<Float>(672, 0, 672, 704))
+        // A zero extent means the whole image.
+        XCTAssertEqual(RuntimeStereoComposer.sourceRect((x: 0, y: 0, width: 0, height: 0)), SIMD4<Float>(0, 0, 0, 0))
+        XCTAssertEqual(RuntimeStereoComposer.sourceRect((x: 5, y: 5, width: 10, height: 0)), SIMD4<Float>(0, 0, 0, 0))
+    }
+
+    func testAFlippedEyeRectShowsTheImageTheRightWayUp() throws {
+        let composer = try RuntimeStereoComposer(perEyeWidth: 1, height: 2)
+        // A one-pixel-wide image: blue on top, red below.
+        let attributes: [CFString: Any] = [
+            kCVPixelBufferMetalCompatibilityKey: true,
+            kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary,
+        ]
+        var maybeSource: CVPixelBuffer?
+        XCTAssertEqual(
+            CVPixelBufferCreate(
+                nil, 1, 2, kCVPixelFormatType_32BGRA,
+                attributes as CFDictionary, &maybeSource),
+            kCVReturnSuccess)
+        let source = try XCTUnwrap(maybeSource)
+        CVPixelBufferLockBaseAddress(source, [])
+        let sourceBytes = CVPixelBufferGetBaseAddress(source)!
+            .assumingMemoryBound(to: UInt8.self)
+        let sourceRow = CVPixelBufferGetBytesPerRow(source)
+        for (offset, value) in [UInt8(255), 0, 0, 255].enumerated() { sourceBytes[offset] = value }
+        for (offset, value) in [UInt8(0), 0, 255, 255].enumerated() { sourceBytes[sourceRow + offset] = value }
+        CVPixelBufferUnlockBaseAddress(source, [])
+
+        let completed = expectation(description: "flipped composition")
+        let outputs = FrameStore()
+        // The left eye's rect is flipped vertically; the right eye's is not.
+        XCTAssertTrue(composer.composeAsync(
+            left: source, right: source,
+            leftRect: RuntimeStereoComposer.sourceRect((x: 0, y: 2, width: 1, height: -2)),
+            rightRect: RuntimeStereoComposer.sourceRect((x: 0, y: 0, width: 1, height: 2))
+        ) { frame in
+            outputs.append(frame)
+            completed.fulfill()
+        })
+        wait(for: [completed], timeout: 2)
+        let composed = try XCTUnwrap(outputs.first()?.pixelBuffer)
+
+        CVPixelBufferLockBaseAddress(composed, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(composed, .readOnly) }
+        let bytes = CVPixelBufferGetBaseAddress(composed)!
+            .assumingMemoryBound(to: UInt8.self)
+        let row = CVPixelBufferGetBytesPerRow(composed)
+        // BGRA: blue is byte 0, red byte 2. The flipped left eye shows red on top.
+        XCTAssertGreaterThan(bytes[2], 240, "left eye, top")
+        XCTAssertLessThan(bytes[0], 15, "left eye, top")
+        XCTAssertGreaterThan(bytes[row + 0], 240, "left eye, bottom")
+        XCTAssertLessThan(bytes[row + 2], 15, "left eye, bottom")
+        // The right eye keeps blue on top.
+        XCTAssertGreaterThan(bytes[4], 240, "right eye, top")
+        XCTAssertLessThan(bytes[6], 15, "right eye, top")
+        XCTAssertGreaterThan(bytes[row + 6], 240, "right eye, bottom")
+    }
+
     func testCompositionHasStrictTwoFrameBoundAndReusesReleasedSlot() throws {
         let composer = try RuntimeStereoComposer(perEyeWidth: 1, height: 1)
         let source = try pixelBuffer(b: 0, g: 0, r: 0, a: 255)

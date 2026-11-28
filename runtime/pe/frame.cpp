@@ -3,8 +3,10 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <new>
 
@@ -360,6 +362,20 @@ constexpr XrCompositionLayerFlags kSupportedLayerFlags =
     XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT |
     XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
 
+// Whether one axis of an image rect lies inside an image `size` pixels long.
+// A negative extent flips that axis: the rect starts at its far edge.
+// OpenComposite passes an OpenVR game's flipped texture bounds this way, as
+// other runtimes accept; the streamer samples such a rect upside down.
+bool rectAxisInside(int32_t offset, int32_t extent, uint32_t size) {
+    if (extent == 0) {
+        return false;
+    }
+    const int64_t start = offset;
+    const int64_t end = static_cast<int64_t>(offset) + extent;
+    return std::min(start, end) >= 0 &&
+        std::max(start, end) <= static_cast<int64_t>(size);
+}
+
 // Validates a layer's swapchain sub-image: the swapchain must belong to the
 // session, the array slice and rectangle must lie inside it, and the app must
 // have released an image the compositor can read.
@@ -387,12 +403,18 @@ XrResult validateSubImage(
         return XR_ERROR_VALIDATION_FAILURE;
     }
     const XrRect2Di& rect = subImage.imageRect;
-    if (rect.offset.x < 0 || rect.offset.y < 0 ||
-        rect.extent.width <= 0 || rect.extent.height <= 0 ||
-        static_cast<int64_t>(rect.offset.x) + rect.extent.width >
-            static_cast<int64_t>(width) ||
-        static_cast<int64_t>(rect.offset.y) + rect.extent.height >
-            static_cast<int64_t>(height)) {
+    if (!rectAxisInside(rect.offset.x, rect.extent.width, width) ||
+        !rectAxisInside(rect.offset.y, rect.extent.height, height)) {
+        // Every frame of such an app fails the same way and the headset only
+        // stays black, so say once what it sent.
+        static std::atomic<bool> logged{false};
+        if (!logged.exchange(true)) {
+            std::fprintf(stderr,
+                         "Basalt OpenXR: layer image rect %d,%d %dx%d does not fit "
+                         "the %ux%u swapchain image; such frames are rejected\n",
+                         rect.offset.x, rect.offset.y, rect.extent.width,
+                         rect.extent.height, width, height);
+        }
         return XR_ERROR_SWAPCHAIN_RECT_INVALID;
     }
     if (!hasReleasedImage) {

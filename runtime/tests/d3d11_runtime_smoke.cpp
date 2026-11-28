@@ -3017,6 +3017,107 @@ int main(int argc, char** argv) {
         return fail("image rect rejection recovery", result);
     }
 
+    // OpenComposite passes an OpenVR game's flipped texture bounds as a rect
+    // that starts at the image's far edge with a negative extent. Such a rect
+    // inside the image is accepted; one reaching past it is still rejected.
+    {
+        const XrRect2Di fullRect = projectionViews[0].subImage.imageRect;
+        const int32_t fullWidth = fullRect.extent.width;
+        const int32_t fullHeight = fullRect.extent.height;
+        struct FlipCase {
+            const char* name;
+            XrRect2Di rect;
+            XrResult expected;
+        };
+        const FlipCase flipCases[] = {
+            {"vertically flipped image rect", {{0, fullHeight}, {fullWidth, -fullHeight}}, XR_SUCCESS},
+            {"horizontally flipped image rect", {{fullWidth, 0}, {-fullWidth, fullHeight}}, XR_SUCCESS},
+            {"flipped image rect past the image", {{0, 0}, {fullWidth, -fullHeight}},
+             XR_ERROR_SWAPCHAIN_RECT_INVALID},
+            {"zero-height image rect", {{0, 0}, {fullWidth, 0}}, XR_ERROR_SWAPCHAIN_RECT_INVALID},
+        };
+        const auto failFlip = [&](const char* operation, XrResult failed) {
+            xrDestroySwapchain(secondSwapchain);
+            xrDestroySwapchain(swapchain);
+            xrDestroySession(session);
+            release(context);
+            release(device);
+            xrDestroyInstance(instance);
+            return fail(operation, failed);
+        };
+        for (const FlipCase& flipCase : flipCases) {
+            projectionViews[0].subImage.imageRect = flipCase.rect;
+            result = xrWaitFrame(session, nullptr, &layerFrameState);
+            if (XR_SUCCEEDED(result)) {
+                result = xrBeginFrame(session, nullptr);
+            }
+            // An accepted frame reaches the control daemon, which expects
+            // the views located for it, as in any frame an app submits.
+            if (XR_SUCCEEDED(result)) {
+                viewLocateInfo.displayTime = layerFrameState.predictedDisplayTime;
+                result = xrLocateViews(
+                    session, &viewLocateInfo, &viewState, 2, &viewCount, locatedViews);
+            }
+            if (XR_FAILED(result)) {
+                return failFlip(flipCase.name, result);
+            }
+            for (uint32_t index = 0; index < 2; ++index) {
+                projectionViews[index].pose = locatedViews[index].pose;
+                projectionViews[index].fov = locatedViews[index].fov;
+            }
+            // The control daemon checks the pixels of every frame it gets;
+            // clear fresh images for an accepted frame as the render loop does.
+            if (flipCase.expected == XR_SUCCESS) {
+                ++submittedFrames;
+                const XrSwapchain viewSwapchains[2] = {swapchain, secondSwapchain};
+                for (uint32_t view = 0; view < 2 && XR_SUCCEEDED(result); ++view) {
+                    uint32_t index = UINT32_MAX;
+                    result = xrAcquireSwapchainImage(viewSwapchains[view], &acquireInfo, &index);
+                    if (XR_SUCCEEDED(result)) {
+                        result = xrWaitSwapchainImage(viewSwapchains[view], &waitInfo);
+                    }
+                    if (XR_SUCCEEDED(result)) {
+                        ID3D11Texture2D* texture = nullptr;
+                        if (view == 0 && index < imageCount) {
+                            texture = images[index].texture;
+                        } else if (view == 1 && index < secondImageCount) {
+                            texture = secondImages[index].texture;
+                        }
+                        if (texture == nullptr ||
+                            !clearSwapchainTexture(device, context, texture, submittedFrames,
+                                                   options.visual)) {
+                            result = XR_ERROR_RUNTIME_FAILURE;
+                        }
+                    }
+                    if (XR_SUCCEEDED(result)) {
+                        result = xrReleaseSwapchainImage(viewSwapchains[view], &releaseInfo);
+                    }
+                }
+                if (XR_FAILED(result)) {
+                    return failFlip(flipCase.name, result);
+                }
+            }
+            frameEndInfo.displayTime = layerFrameState.predictedDisplayTime;
+            frameEndInfo.layerCount = 1;
+            frameEndInfo.layers = submittedLayers;
+            result = xrEndFrame(session, &frameEndInfo);
+            if (result != flipCase.expected) {
+                return failFlip(flipCase.name, result);
+            }
+            if (XR_FAILED(result)) {
+                // A rejected frame has not ended; end it with no layers.
+                frameEndInfo.layerCount = 0;
+                frameEndInfo.layers = nullptr;
+                result = xrEndFrame(session, &frameEndInfo);
+                if (XR_FAILED(result)) {
+                    return failFlip("flipped image rect rejection recovery", result);
+                }
+            }
+        }
+        projectionViews[0].subImage.imageRect = fullRect;
+        std::puts("PASS: flipped image rects inside the image are accepted");
+    }
+
     XrSwapchain unreleasedSwapchain = XR_NULL_HANDLE;
     result = xrCreateSwapchain(session, &swapchainInfo, &unreleasedSwapchain);
     projectionViews[0].subImage.swapchain = unreleasedSwapchain;

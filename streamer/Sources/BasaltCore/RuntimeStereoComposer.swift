@@ -91,13 +91,14 @@ public final class RuntimeStereoComposer: @unchecked Sendable {
                 (float(position.y) + 0.5f) / float(output.get_height()));
             // OpenXR gives each eye a pixel rect inside the submitted image (a
             // UE4 title sends both eyes as one wide texture), so sample only
-            // that rect and stretch it to fill the eye. A zero-sized rect means
-            // the view covers the whole image.
+            // that rect and stretch it to fill the eye. A negative extent
+            // flips that axis: the rect then starts at its far edge. A
+            // zero-sized rect means the view covers the whole image.
             const float4 rect = rightEye ? rightRect : leftRect;
             const float2 sourceSize = rightEye
                 ? float2(float(right.get_width()), float(right.get_height()))
                 : float2(float(left.get_width()), float(left.get_height()));
-            const float2 uv = (rect.z > 0.0f && rect.w > 0.0f)
+            const float2 uv = (rect.z != 0.0f && rect.w != 0.0f)
                 ? (rect.xy + localUv * rect.zw) / sourceSize
                 : localUv;
             const float3 rgb = rightEye
@@ -200,6 +201,17 @@ public final class RuntimeStereoComposer: @unchecked Sendable {
         default:
             return nil
         }
+    }
+
+    /// An eye's pixel rect from the runtime as `composeAsync` takes it. A
+    /// negative extent flips that axis, as OpenComposite passes an OpenVR
+    /// game's flipped texture bounds. A zero extent yields the zero rect,
+    /// which samples the whole image.
+    public static func sourceRect(
+        _ rect: (x: Int32, y: Int32, width: Int32, height: Int32)
+    ) -> SIMD4<Float> {
+        guard rect.width != 0, rect.height != 0 else { return SIMD4<Float>(0, 0, 0, 0) }
+        return SIMD4<Float>(Float(rect.x), Float(rect.y), Float(rect.width), Float(rect.height))
     }
 
     /// Scales each eye to fill its half without blocking the runtime-link

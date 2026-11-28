@@ -2,6 +2,14 @@
 
 All notable changes to TrailBridge VR are documented here.
 
+## Unreleased
+
+- An OpenVR game whose image OpenComposite passes flipped no longer leaves the headset black. The
+  OpenXR runtime accepts a layer image rect with a negative extent, as other runtimes do, and the
+  streamer shows that image the right way up; before, the runtime rejected every such frame.
+- When the runtime rejects a layer's image rect, the session log says once which rect and image
+  size the game sent.
+
 ## 0.2.3 — 2026-11-27
 
 - Add Steam Game lists Tactical Assault VR and The Elder Scrolls V: Skyrim VR as verified in the

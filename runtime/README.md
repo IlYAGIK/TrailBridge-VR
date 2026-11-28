@@ -53,7 +53,9 @@ runtime logs `right system button pressed` to stderr when ALVR forwards the butt
 
 `xrEndFrame` now accepts stereo `XrCompositionLayerProjection` layers: it validates layer
 flags, session ownership of the layer space and each subimage swapchain, per-view poses and
-FOV, in-bounds image rects (`XR_ERROR_SWAPCHAIN_RECT_INVALID`), the 16-layer minimum limit
+FOV, in-bounds image rects (`XR_ERROR_SWAPCHAIN_RECT_INVALID`, logged once per process; a negative
+extent is a flipped axis, as OpenComposite passes an OpenVR game's flipped texture bounds), the
+16-layer minimum limit
 (`XR_ERROR_LAYER_LIMIT_EXCEEDED`), and that every referenced swapchain has a released image.
 Quad layers are validated and accepted but not yet composed (a frame with only quads submits
 nothing); extension layers are still rejected. With the Basalt DXMT fork and an authenticated
