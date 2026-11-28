@@ -109,6 +109,9 @@ private enum SteamWizardPresentation {
         case "629730": L(.wizardBladeSorceryNote)
         case "2314160": L(.wizardTacticalAssaultNote)
         case "611670": L(.wizardSkyrimNote)
+        case "2421750": L(.wizardGunmanContractsNote)
+        case "620980": L(.wizardBeatSaberNote)
+        case "617830": L(.wizardSuperhotNote)
         default: L(.wizardOtherNote)
         }
     }

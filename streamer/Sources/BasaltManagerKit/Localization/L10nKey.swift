@@ -474,6 +474,9 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case wizardBladeSorceryNote
     case wizardTacticalAssaultNote
     case wizardSkyrimNote
+    case wizardGunmanContractsNote
+    case wizardBeatSaberNote
+    case wizardSuperhotNote
     case wizardOtherNote
     case wizardActivityInstaller
     case wizardActivityUpdating

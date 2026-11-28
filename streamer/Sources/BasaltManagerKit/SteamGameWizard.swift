@@ -60,6 +60,15 @@ public struct SteamCatalogGame: Identifiable, Equatable, Sendable {
               environmentName: "tactical-assault-vr", needsOpenVR: false, verifiedIn: november2026),
         .init(id: "611670", name: "The Elder Scrolls V: Skyrim VR", appID: "611670",
               environmentName: "skyrim-vr", needsOpenVR: true, verifiedIn: november2026),
+        // Gunman Contracts - Stand Alone and Beat Saber run their own OpenXR loader.
+        .init(id: "2421750", name: "Gunman Contracts - Stand Alone", appID: "2421750",
+              environmentName: "gunman-contracts", needsOpenVR: false, verifiedIn: november2026),
+        .init(id: "620980", name: "Beat Saber", appID: "620980",
+              environmentName: "beat-saber", needsOpenVR: false, verifiedIn: november2026),
+        // OpenComposite passes SUPERHOT VR's image flipped, which the runtime
+        // accepts since 0.2.4.
+        .init(id: "617830", name: "SUPERHOT VR", appID: "617830",
+              environmentName: "superhot-vr", needsOpenVR: true, verifiedIn: november2026),
     ]
     public static let other = Self(id: "other", name: "Another game", appID: nil,
         environmentName: nil, needsOpenVR: false)

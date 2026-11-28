@@ -284,15 +284,15 @@ final class GameFolderScanTests: XCTestCase {
     }
 
     func testEnvironmentNamesAreNewSlugsIgnoringCase() {
-        XCTAssertEqual(GameFolderScan.environmentName(for: "Beat Saber", taken: []), "beat-saber")
-        // The Steam wizard remembers "Beat-Saber" for an environment it may still create.
-        XCTAssertEqual(GameFolderScan.environmentName(for: "Beat Saber", taken: ["Beat-Saber"]), "beat-saber-2")
-        XCTAssertEqual(GameFolderScan.environmentName(for: "Beat Saber", taken: ["beat-saber", "BEAT-SABER-2"]),
-                       "beat-saber-3")
+        XCTAssertEqual(GameFolderScan.environmentName(for: "Pistol Whip", taken: []), "pistol-whip")
+        // The Steam wizard remembers "Pistol-Whip" for an environment it may still create.
+        XCTAssertEqual(GameFolderScan.environmentName(for: "Pistol Whip", taken: ["Pistol-Whip"]), "pistol-whip-2")
+        XCTAssertEqual(GameFolderScan.environmentName(for: "Pistol Whip", taken: ["pistol-whip", "PISTOL-WHIP-2"]),
+                       "pistol-whip-3")
         // The verified games' environments are reserved even before they exist.
         XCTAssertEqual(GameFolderScan.reservedEnvironmentNames,
                        ["brutalistick-vr", "blood-trail", "vtol-vr", "bonelab", "blade-sorcery",
-                        "tactical-assault-vr", "skyrim-vr"])
+                        "tactical-assault-vr", "skyrim-vr", "gunman-contracts", "beat-saber", "superhot-vr"])
         XCTAssertEqual(GameFolderScan.environmentName(for: "Blood Trail", taken: []), "blood-trail-2")
         XCTAssertEqual(GameFolderScan.environmentName(for: "BRUTALISTICK VR", taken: ["brutalistick-vr-2"]),
                        "brutalistick-vr-3")
