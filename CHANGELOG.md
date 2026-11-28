@@ -11,6 +11,8 @@ All notable changes to TrailBridge VR are documented here.
   size the game sent.
 - Saved session logs, metrics and diagnostic reports, and the logs of Wine commands, are named
   TrailBridgeVR instead of BasaltVR.
+- The README lists Gunman Contracts and Beat Saber, both added from a game folder, among the tested
+  games.
 
 ## 0.2.3 — 2026-11-27
 
