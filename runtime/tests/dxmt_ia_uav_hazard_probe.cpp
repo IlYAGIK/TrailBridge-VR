@@ -8,11 +8,20 @@
 // after the input buffers and with the input buffers bound after the UAVs.
 // Each time the render target must show the triangle, and the shader's writes
 // must land.
+//
+// It then draws from an index buffer and a vertex buffer created without their
+// input-assembler bind flags, as Unity's Graphics.RenderPrimitivesIndexed may
+// pass a structured GraphicsBuffer: DXVK binds them, and so does the fork
+// (patch 0017). A dynamic vertex buffer without its bind flag must be read
+// from its new allocation after each WRITE_DISCARD map. Last, SOSetTargets
+// with fewer buffers must leave the remaining stream-output slots empty, as
+// Direct3D 11 specifies.
 #include <windows.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 
 namespace {
 
@@ -25,6 +34,7 @@ float4 ps_main() : SV_Target {
   indexWrites[3] = 1;
   return float4(0, 1, 0, 1);
 }
+float4 ps_plain() : SV_Target { return float4(0, 1, 0, 1); }
 )";
 
 const UINT kSize = 16;
@@ -78,15 +88,18 @@ int main() {
     }
     ID3DBlob *vsCode = compile("vs_main", "vs_5_0");
     ID3DBlob *psCode = compile("ps_main", "ps_5_0");
-    if (!vsCode || !psCode)
+    ID3DBlob *plainCode = compile("ps_plain", "ps_5_0");
+    if (!vsCode || !psCode || !plainCode)
         return 1;
     ID3D11VertexShader *vs = nullptr;
     ID3D11PixelShader *ps = nullptr;
+    ID3D11PixelShader *plain = nullptr;
     ID3D11InputLayout *layout = nullptr;
     D3D11_INPUT_ELEMENT_DESC element{"POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0,
                                      D3D11_INPUT_PER_VERTEX_DATA, 0};
     device->CreateVertexShader(vsCode->GetBufferPointer(), vsCode->GetBufferSize(), nullptr, &vs);
     device->CreatePixelShader(psCode->GetBufferPointer(), psCode->GetBufferSize(), nullptr, &ps);
+    device->CreatePixelShader(plainCode->GetBufferPointer(), plainCode->GetBufferSize(), nullptr, &plain);
     device->CreateInputLayout(&element, 1, vsCode->GetBufferPointer(), vsCode->GetBufferSize(), &layout);
 
     // A triangle that covers the whole target; the last 16 bytes of the
@@ -119,7 +132,8 @@ int main() {
     desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
     ID3D11Texture2D *staging = nullptr;
     device->CreateTexture2D(&desc, nullptr, &staging);
-    if (!vs || !ps || !layout || !vertexBuffer || !indexBuffer || !uavs[0] || !uavs[1] || !view || !staging) {
+    if (!vs || !ps || !plain || !layout || !vertexBuffer || !indexBuffer || !uavs[0] || !uavs[1] || !view ||
+        !staging) {
         std::fprintf(stderr, "FAIL: shaders, buffers, views or targets\n");
         return 1;
     }
@@ -137,9 +151,27 @@ int main() {
         context->OMSetRenderTargetsAndUnorderedAccessViews(1, &view, nullptr, 1, 2, uavs, nullptr);
     };
 
+    // Copies the target and reports whether its center pixel is the triangle's green.
+    auto centerIsGreen = [&](const char *label) {
+        context->CopyResource(staging, target);
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (FAILED(context->Map(staging, 0, D3D11_MAP_READ, 0, &mapped))) {
+            std::fprintf(stderr, "FAIL: map the render target copy\n");
+            return false;
+        }
+        auto *row = static_cast<const uint8_t *>(mapped.pData) + (kSize / 2) * mapped.RowPitch;
+        const uint8_t *pixel = row + (kSize / 2) * 4;
+        bool drawn = pixel[0] == 0 && pixel[1] == 255 && pixel[2] == 0 && pixel[3] == 255;
+        std::printf("%s: center pixel %u,%u,%u,%u\n", label, pixel[0], pixel[1], pixel[2], pixel[3]);
+        context->Unmap(staging, 0);
+        if (!drawn)
+            std::fprintf(stderr, "FAIL: the draw was dropped with %s\n", label);
+        return drawn;
+    };
+
+    const float black[4] = {0, 0, 0, 0};
     const char *orders[] = {"UAVs bound after the input buffers", "input buffers bound after the UAVs"};
     for (int order = 0; order < 2; ++order) {
-        const float black[4] = {0, 0, 0, 0};
         context->ClearState();
         context->ClearRenderTargetView(view, black);
         context->RSSetViewports(1, &viewport);
@@ -154,21 +186,8 @@ int main() {
         }
         context->DrawIndexed(3, 0, 0);
         context->DrawIndexed(3, 0, 0);
-        context->CopyResource(staging, target);
-        D3D11_MAPPED_SUBRESOURCE mapped{};
-        if (FAILED(context->Map(staging, 0, D3D11_MAP_READ, 0, &mapped))) {
-            std::fprintf(stderr, "FAIL: map the render target copy\n");
+        if (!centerIsGreen(orders[order]))
             return 1;
-        }
-        auto *row = static_cast<const uint8_t *>(mapped.pData) + (kSize / 2) * mapped.RowPitch;
-        const uint8_t *pixel = row + (kSize / 2) * 4;
-        bool drawn = pixel[0] == 0 && pixel[1] == 255 && pixel[2] == 0 && pixel[3] == 255;
-        std::printf("%s: center pixel %u,%u,%u,%u\n", orders[order], pixel[0], pixel[1], pixel[2], pixel[3]);
-        context->Unmap(staging, 0);
-        if (!drawn) {
-            std::fprintf(stderr, "FAIL: the draw was dropped with %s\n", orders[order]);
-            return 1;
-        }
     }
     // The shader's writes landed in the index buffer, past the indices.
     D3D11_BUFFER_DESC copyDesc{};
@@ -196,5 +215,122 @@ int main() {
         return 1;
     }
     std::printf("PASS: vertex and index buffers stay bound beside output-merger UAVs\n");
+
+    // A structured index buffer and a raw vertex buffer, neither with its
+    // input-assembler bind flag.
+    D3D11_BUFFER_DESC plainDesc{};
+    plainDesc.ByteWidth = sizeof(indices);
+    plainDesc.Usage = D3D11_USAGE_DEFAULT;
+    plainDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    plainDesc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+    plainDesc.StructureByteStride = sizeof(uint32_t);
+    D3D11_SUBRESOURCE_DATA indexData{indices, 0, 0};
+    ID3D11Buffer *structuredIndices = nullptr;
+    device->CreateBuffer(&plainDesc, &indexData, &structuredIndices);
+    plainDesc.ByteWidth = sizeof(vertices);
+    plainDesc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
+    plainDesc.StructureByteStride = 0;
+    D3D11_SUBRESOURCE_DATA vertexData{vertices, 0, 0};
+    ID3D11Buffer *rawVertices = nullptr;
+    device->CreateBuffer(&plainDesc, &vertexData, &rawVertices);
+    if (!structuredIndices || !rawVertices) {
+        std::fprintf(stderr, "FAIL: buffers without input-assembler bind flags\n");
+        return 1;
+    }
+    context->ClearState();
+    context->ClearRenderTargetView(view, black);
+    context->RSSetViewports(1, &viewport);
+    context->VSSetShader(vs, nullptr, 0);
+    context->PSSetShader(plain, nullptr, 0);
+    context->IASetInputLayout(layout);
+    context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    context->IASetVertexBuffers(0, 1, &rawVertices, &stride, &offset);
+    context->IASetIndexBuffer(structuredIndices, DXGI_FORMAT_R32_UINT, 0);
+    context->OMSetRenderTargets(1, &view, nullptr);
+    context->DrawIndexed(3, 0, 0);
+    if (!centerIsGreen("buffers without input-assembler bind flags"))
+        return 1;
+    std::printf("PASS: index and vertex buffers without their bind flags are drawn from\n");
+
+    // A dynamic vertex buffer without its bind flag, refilled with
+    // WRITE_DISCARD between two draws: the first draw covers the left side of
+    // the target, the second the right side.
+    D3D11_BUFFER_DESC dynamicDesc{};
+    dynamicDesc.ByteWidth = sizeof(vertices);
+    dynamicDesc.Usage = D3D11_USAGE_DYNAMIC;
+    dynamicDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    dynamicDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    ID3D11Buffer *dynamicVertices = nullptr;
+    device->CreateBuffer(&dynamicDesc, nullptr, &dynamicVertices);
+    if (!dynamicVertices) {
+        std::fprintf(stderr, "FAIL: dynamic vertex buffer without its bind flag\n");
+        return 1;
+    }
+    const float left[] = {-1, -1, 0.5f, 1, -1, 3, 0.5f, 1, 0, -1, 0.5f, 1};
+    const float right[] = {1, -1, 0.5f, 1, 0, -1, 0.5f, 1, 1, 3, 0.5f, 1}; // clockwise, as the others
+    auto refill = [&](const float *data) {
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (FAILED(context->Map(dynamicVertices, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+            return false;
+        std::memcpy(mapped.pData, data, sizeof(left));
+        context->Unmap(dynamicVertices, 0);
+        return true;
+    };
+    auto isGreenAt = [&](unsigned x, unsigned y) {
+        context->CopyResource(staging, target);
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (FAILED(context->Map(staging, 0, D3D11_MAP_READ, 0, &mapped)))
+            return false;
+        const uint8_t *pixel = static_cast<const uint8_t *>(mapped.pData) + y * mapped.RowPitch + x * 4;
+        bool green = pixel[0] == 0 && pixel[1] == 255 && pixel[2] == 0 && pixel[3] == 255;
+        context->Unmap(staging, 0);
+        return green;
+    };
+    context->ClearRenderTargetView(view, black);
+    context->IASetVertexBuffers(0, 1, &dynamicVertices, &stride, &offset);
+    if (!refill(left))
+        return 1;
+    context->Draw(3, 0);
+    if (!refill(right))
+        return 1;
+    context->Draw(3, 0);
+    bool leftDrawn = isGreenAt(kSize / 4, kSize / 2);
+    bool rightDrawn = isGreenAt(kSize * 3 / 4, kSize / 2);
+    std::printf("dynamic vertex buffer without its bind flag: left %s, right %s\n", leftDrawn ? "drawn" : "missing",
+                rightDrawn ? "drawn" : "missing");
+    if (!leftDrawn || !rightDrawn) {
+        std::fprintf(stderr, "FAIL: a draw after WRITE_DISCARD read the old vertex data\n");
+        return 1;
+    }
+    std::printf("PASS: a dynamic vertex buffer without its bind flag is read after WRITE_DISCARD\n");
+
+    // SOSetTargets with one buffer empties the second slot.
+    D3D11_BUFFER_DESC soDesc{};
+    soDesc.ByteWidth = 256;
+    soDesc.Usage = D3D11_USAGE_DEFAULT;
+    soDesc.BindFlags = D3D11_BIND_STREAM_OUTPUT | D3D11_BIND_VERTEX_BUFFER;
+    ID3D11Buffer *targets[2] = {};
+    device->CreateBuffer(&soDesc, nullptr, &targets[0]);
+    device->CreateBuffer(&soDesc, nullptr, &targets[1]);
+    if (!targets[0] || !targets[1]) {
+        std::fprintf(stderr, "FAIL: stream-output buffers\n");
+        return 1;
+    }
+    const UINT soOffsets[2] = {0, 0};
+    context->SOSetTargets(2, targets, soOffsets);
+    context->SOSetTargets(1, targets, soOffsets);
+    ID3D11Buffer *bound[2] = {};
+    context->SOGetTargets(2, bound);
+    bool cleared = bound[0] == targets[0] && bound[1] == nullptr;
+    for (ID3D11Buffer *buffer : bound) {
+        if (buffer)
+            buffer->Release();
+    }
+    context->SOSetTargets(0, nullptr, nullptr);
+    if (!cleared) {
+        std::fprintf(stderr, "FAIL: SOSetTargets with one buffer left the second slot bound\n");
+        return 1;
+    }
+    std::printf("PASS: SOSetTargets empties the slots past the buffers it is given\n");
     return 0;
 }

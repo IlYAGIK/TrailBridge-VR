@@ -347,7 +347,9 @@ if [[ -f ${fork_install}/x86_64-windows/d3d11.dll && -f ${fork_install}/x86_64-u
     # (patch 0015), in both orders, as GORN 2 needs for one mesh in its fights.
     # The probe's pixel shader also writes those buffers, so each of its draws
     # needs a fragment-to-vertex barrier that a render pass cannot express:
-    # DXMT reports it once, not on every such draw (patch 0016).
+    # DXMT reports it once, not on every such draw (patch 0016). It then draws
+    # from buffers without their input-assembler bind flags and checks that
+    # SOSetTargets empties the slots it is not given (patch 0017).
     hazard_log_dir=${probe_dir}/ia-uav-log.$$
     hazard_log=${hazard_log_dir}/dxmt_ia_uav_hazard_probe_d3d11.log
     rm -rf "${hazard_log_dir}"

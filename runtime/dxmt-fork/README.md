@@ -113,6 +113,18 @@ decision in `docs/DXMT-INTEROP.md`). These patches are MIT like the rest of Basa
   DXMT warned on every such draw and also dropped the barriers a render pass can express, such
   as the tile barrier that orders UAV writes between draws. It now warns once per process and
   keeps those barriers.
+- `patches/0017-bind-input-buffers-as-dxvk-does.patch` — bind the vertex and index buffers a
+  game passes, as DXVK does. DXMT refused an index buffer created without
+  `D3D11_BIND_INDEX_BUFFER`, a vertex buffer without `D3D11_BIND_VERTEX_BUFFER`, and either one
+  while it was a stream-output target, and dropped every draw from it. Unity's
+  `Graphics.RenderPrimitivesIndexed` takes an index buffer that a game may create as a structured
+  `GraphicsBuffer`; GORN 2 uses that call, and its draw census showed every draw of its enemies'
+  bodies dropped for want of an index buffer. A staging buffer still binds nothing, and a
+  `WRITE_DISCARD` map refreshes a vertex buffer bound without its flag. The log says, a few times
+  per process, when such a buffer is bound. `SOSetTargets` now empties the slots past the buffers
+  it is given, as Direct3D 11 specifies. With `DXMT_BASALT_DRAW_CENSUS` set, the census also
+  writes every input-assembler and stream-output binding call, each eviction of an
+  input-assembler binding by a stream-output target, `ClearState` and `ExecuteCommandList`.
 
 ## Building
 

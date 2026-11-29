@@ -38,6 +38,10 @@ All notable changes to TrailBridge VR are documented here.
   Direct3D 11 layer now warns once that a Metal render pass cannot order those reads after the
   writes, instead of on every draw. It also keeps the barriers that order the shader's writes
   between draws; before, it dropped them as well.
+- The Direct3D 11 layer draws from the index and vertex buffers a game passes even when the game
+  created them without those bind flags, as DXVK does. Unity's Graphics.RenderPrimitivesIndexed
+  can take such an index buffer, and every draw from it was skipped. GORN 2 uses that call, and its
+  draw census showed every draw of its enemies' bodies skipped without an index buffer.
 - Play brings an environment's DXMT files up to date with the app, as it already did for the OpenXR
   runtime. Before, a DXMT fix in a new build reached an environment only through "Prepare", which is
   offered only while an environment is not ready yet.

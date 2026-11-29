@@ -1,0 +1,255 @@
+Bind the input-assembler buffers a game passes, as DXVK does.
+
+DXMT refused an index buffer created without D3D11_BIND_INDEX_BUFFER, a
+vertex buffer without D3D11_BIND_VERTEX_BUFFER, and either one while it
+was a stream-output target, and then dropped every draw from it. Unity's
+Graphics.RenderPrimitivesIndexed takes an index buffer that a game may
+create as a structured GraphicsBuffer, without the index target. GORN 2
+uses it, and its draw census showed every draw of its enemies' bodies
+dropped for want of an index buffer. DXVK binds whatever the game passes.
+A staging buffer, or a texture passed by mistake, has no Metal buffer and
+still binds nothing. A WRITE_DISCARD map of a dynamic buffer that is bound
+as a vertex buffer without D3D11_BIND_VERTEX_BUFFER refreshes the vertex
+buffer bindings, as it already did for one with the flag. The log says, a
+few times per process, when such a buffer is bound.
+
+SOSetTargets now sets the slots past NumBuffers to NULL, as Direct3D 11
+specifies; DXMT left them bound.
+
+With DXMT_BASALT_DRAW_CENSUS set, the census also writes every
+input-assembler and stream-output binding call, each eviction of an
+input-assembler binding by a stream-output target, ClearState and
+ExecuteCommandList.
+diff --git a/src/d3d11/d3d11_context_def.cpp b/src/d3d11/d3d11_context_def.cpp
+index 821a842..cd8bd04 100644
+--- a/src/d3d11/d3d11_context_def.cpp
++++ b/src/d3d11/d3d11_context_def.cpp
+@@ -158,7 +158,8 @@ public:
+       case D3D11_MAP_READ_WRITE:
+         return E_INVALIDARG;
+       case D3D11_MAP_WRITE_DISCARD: {
+-        if (bind_flag & D3D11_BIND_VERTEX_BUFFER) {
++        if ((bind_flag & D3D11_BIND_VERTEX_BUFFER) ||
++            (!(bind_flag & D3D11_BIND_CONSTANT_BUFFER) && BasaltBoundAsVertexBuffer(pResource))) {
+           state_.InputAssembler.VertexBuffers.set_dirty();
+         }
+         if (bind_flag & D3D11_BIND_CONSTANT_BUFFER) {
+diff --git a/src/d3d11/d3d11_context_imm.cpp b/src/d3d11/d3d11_context_imm.cpp
+index b361f17..ab898ed 100644
+--- a/src/d3d11/d3d11_context_imm.cpp
++++ b/src/d3d11/d3d11_context_imm.cpp
+@@ -152,7 +152,8 @@ public:
+       case D3D11_MAP_READ_WRITE:
+         return E_INVALIDARG;
+       case D3D11_MAP_WRITE_DISCARD: {
+-        if (bind_flag & D3D11_BIND_VERTEX_BUFFER) {
++        if ((bind_flag & D3D11_BIND_VERTEX_BUFFER) ||
++            (!(bind_flag & D3D11_BIND_CONSTANT_BUFFER) && BasaltBoundAsVertexBuffer(pResource))) {
+           state_.InputAssembler.VertexBuffers.set_dirty();
+         }
+         if (bind_flag & D3D11_BIND_CONSTANT_BUFFER) {
+@@ -507,6 +508,7 @@ public:
+   STDMETHODCALLTYPE
+   ExecuteCommandList(ID3D11CommandList *pCommandList, BOOL RestoreContextState) override {
+     std::lock_guard<d3d11_device_mutex> lock(mutex);
++    BasaltNoteLine(RestoreContextState ? "ExecuteCommandList restore=1" : "ExecuteCommandList restore=0");
+
+     ResetEncodingContextState();
+
+diff --git a/src/d3d11/d3d11_context_impl.cpp b/src/d3d11/d3d11_context_impl.cpp
+index cb6faf5..47f77f9 100644
+--- a/src/d3d11/d3d11_context_impl.cpp
++++ b/src/d3d11/d3d11_context_impl.cpp
+@@ -1876,6 +1876,7 @@ public:
+   ClearState() override {
+     std::lock_guard<mutex_t> lock(mutex);
+
++    BasaltNoteLine("ClearState");
+     ResetEncodingContextState();
+     ResetD3D11ContextState();
+   }
+@@ -1933,7 +1934,14 @@ public:
+     std::lock_guard<mutex_t> lock(mutex);
+
+     auto pBuffer = GetResourceCommon(pIndexBuffer);
+-    if (pBuffer && (pBuffer->bindFlags() & D3D11_BIND_INDEX_BUFFER) && ValidateIAHazard(pBuffer)) {
++    BasaltNoteInputBuffer("IASetIndexBuffer", -1, pIndexBuffer, (unsigned)Format, Offset, D3D11_BIND_INDEX_BUFFER);
++    /*
++    Basalt: bind the buffer the game passes, as DXVK does. DXMT refused a
++    buffer without D3D11_BIND_INDEX_BUFFER, or one that was a stream-output
++    target, and then dropped every draw from it. A staging buffer, or a
++    texture passed by mistake, has no Metal buffer and still binds nothing.
++    */
++    if (pBuffer && pBuffer->buffer()) {
+       state_.InputAssembler.IndexBuffer = pBuffer;
+       EmitST([buffer = state_.InputAssembler.IndexBuffer->buffer()](ArgumentEncodingContext &enc) mutable {
+         enc.bindIndexBuffer(forward_rc(buffer));
+@@ -2223,11 +2231,12 @@ public:
+     if (!ValidateMultiSOTargets(NumBuffers, ppSOTargets))
+       return;
+
+-    if (NumBuffers == 0) {
+-      NumBuffers = 4; // see msdn description of SOSetTargets
+-    }
+-    for (unsigned slot = 0; slot < NumBuffers; slot++) {
+-      auto pBuffer = ppSOTargets ? GetResourceCommon(ppSOTargets[slot]) : nullptr;
++    BasaltNoteStreamOutput(NumBuffers, ppSOTargets);
++    // Basalt: as Direct3D 11 specifies, the slots past NumBuffers are set to
++    // NULL. DXMT left them bound, and a stale target kept its buffer out of
++    // the input assembler.
++    for (unsigned slot = 0; slot < D3D11_SO_BUFFER_SLOT_COUNT; slot++) {
++      auto pBuffer = slot < NumBuffers && ppSOTargets ? GetResourceCommon(ppSOTargets[slot]) : nullptr;
+       if (pBuffer && (pBuffer->bindFlags() & D3D11_BIND_STREAM_OUTPUT)) {
+         bool replaced = false;
+         auto &entry = state_.StreamOutput.Targets.bind(slot, {pBuffer}, replaced);
+@@ -2752,6 +2761,7 @@ public:
+
+     if (pViewOrBuffer->bindFlags() & D3D11_BIND_INDEX_BUFFER) {
+       if (CheckOverlap(state_.InputAssembler.IndexBuffer.ptr(), pViewOrBuffer)) {
++        BasaltNoteEviction("index buffer", -1);
+         state_.InputAssembler.IndexBuffer = nullptr;
+         state_.InputAssembler.IndexBufferFormat = DXGI_FORMAT_UNKNOWN;
+         state_.InputAssembler.IndexBufferOffset = 0;
+@@ -2765,6 +2775,7 @@ public:
+            it != state_.InputAssembler.VertexBuffers.hazard_end(); it++) {
+         const auto &[Slot, Bound] = *it;
+         if (CheckOverlap(Bound.Buffer.ptr(), pViewOrBuffer)) {
++          BasaltNoteEviction("vertex buffer", (int)Slot);
+           if (state_.InputAssembler.VertexBuffers.unbind(Slot)) {
+             EmitST([=](ArgumentEncodingContext &enc) { enc.bindVertexBuffer(Slot, 0, 0, {}); });
+           }
+@@ -2776,6 +2787,120 @@ public:
+     return hazard;
+   }
+
++  /*
++  Basalt: input-assembler and stream-output bindings. The census writes each
++  call while a window is open; the log says, a few times per process, when a
++  buffer is bound that DXMT used to refuse or a binding is evicted.
++  */
++  void
++  BasaltNoteLine(const char *what) {
++    auto &census = BasaltDrawCensus::instance();
++    if (!census.active())
++      return;
++    std::string s;
++    BasaltCensusAppend(s, "%s %s", GetType() == D3D11_DEVICE_CONTEXT_DEFERRED ? "def" : "imm", what);
++    census.write(s);
++  }
++
++  void
++  BasaltNoteInputBuffer(
++      const char *call, int slot, ID3D11Buffer *buffer, unsigned stride_or_format, unsigned offset, UINT ia_flag
++  ) {
++    auto resource = GetResourceCommon(buffer);
++    D3D11_RESOURCE_DIMENSION dimension = D3D11_RESOURCE_DIMENSION_UNKNOWN;
++    if (resource)
++      resource->GetType(&dimension);
++    // Only a buffer with a Metal buffer is bound; GetDesc of anything else
++    // would not fill a D3D11_BUFFER_DESC.
++    bool bindable = dimension == D3D11_RESOURCE_DIMENSION_BUFFER && resource->buffer();
++    bool no_flag = bindable && !(resource->bindFlags() & ia_flag);
++    bool so_target = bindable && !ValidateIAHazard(resource);
++    auto &census = BasaltDrawCensus::instance();
++    bool write = census.active();
++    if (!no_flag && !so_target && !write)
++      return;
++    D3D11_BUFFER_DESC desc{};
++    if (bindable)
++      buffer->GetDesc(&desc);
++    if (no_flag || so_target) {
++      static std::atomic<unsigned> reported{0};
++      if (reported.fetch_add(1) < 16) {
++        char text[200];
++        std::snprintf(
++            text, sizeof(text), "Basalt: %s binds a buffer %s (%u bytes, bind 0x%x, misc 0x%x), as DXVK does", call,
++            no_flag ? "without its input-assembler bind flag" : "that is a stream-output target", desc.ByteWidth,
++            desc.BindFlags, desc.MiscFlags
++        );
++        WARN(text);
++      }
++    }
++    if (!write)
++      return;
++    std::string s;
++    BasaltCensusAppend(s, "%s %s", GetType() == D3D11_DEVICE_CONTEXT_DEFERRED ? "def" : "imm", call);
++    if (slot >= 0)
++      BasaltCensusAppend(s, " slot=%d", slot);
++    if (!buffer) {
++      s += " null";
++    } else if (!bindable) {
++      BasaltCensusAppend(s, " %p NOT-BOUND (no Metal buffer)", (void *)buffer);
++    } else {
++      BasaltCensusAppend(
++          s, " %p:%u %s%u+%u[u%u b%x c%x m%x s%u]%s%s", (void *)buffer, desc.ByteWidth, slot >= 0 ? "stride=" : "f",
++          stride_or_format, offset, desc.Usage, desc.BindFlags, desc.CPUAccessFlags, desc.MiscFlags,
++          desc.StructureByteStride, no_flag ? " NO-IA-FLAG" : "", so_target ? " SO-TARGET" : ""
++      );
++    }
++    census.write(s);
++  }
++
++  /*
++  Basalt: whether a resource is bound as a vertex buffer, with or without
++  D3D11_BIND_VERTEX_BUFFER, so a WRITE_DISCARD map of it refreshes the
++  vertex buffer bindings.
++  */
++  bool
++  BasaltBoundAsVertexBuffer(ID3D11Resource *pResource) {
++    auto resource = GetResourceCommon(pResource);
++    for (unsigned slot = 0; slot < 16; slot++) {
++      if (state_.InputAssembler.VertexBuffers.test_bound(slot) &&
++          state_.InputAssembler.VertexBuffers[slot].Buffer.ptr() == resource)
++        return true;
++    }
++    return false;
++  }
++
++  void
++  BasaltNoteStreamOutput(UINT count, ID3D11Buffer *const *targets) {
++    auto &census = BasaltDrawCensus::instance();
++    if (!census.active())
++      return;
++    std::string s;
++    BasaltCensusAppend(s, "%s SOSetTargets n=%u", GetType() == D3D11_DEVICE_CONTEXT_DEFERRED ? "def" : "imm", count);
++    for (UINT i = 0; i < count && targets; i++)
++      BasaltCensusAppend(s, " %p", (void *)targets[i]);
++    census.write(s);
++  }
++
++  void
++  BasaltNoteEviction(const char *what, int slot) {
++    static std::atomic<unsigned> reported{0};
++    if (reported.fetch_add(1) < 16) {
++      char text[120];
++      std::snprintf(text, sizeof(text), "Basalt: a stream-output target evicts the bound %s %d", what, slot);
++      WARN(text);
++    }
++    auto &census = BasaltDrawCensus::instance();
++    if (!census.active())
++      return;
++    std::string s;
++    BasaltCensusAppend(
++        s, "%s IA evicts %s %d (stream-output target)", GetType() == D3D11_DEVICE_CONTEXT_DEFERRED ? "def" : "imm",
++        what, slot
++    );
++    census.write(s);
++  }
++
+   template <typename TView>
+   void
+   OMResolveSRVHazard(TView *pOutputView) {
+@@ -3696,7 +3821,12 @@ public:
+     auto &VertexBuffers = state_.InputAssembler.VertexBuffers;
+     for (unsigned slot = StartSlot; slot < StartSlot + NumBuffers; slot++) {
+       auto pVertexBuffer = GetResourceCommon(ppVertexBuffers[slot - StartSlot]);
+-      if (pVertexBuffer && (pVertexBuffer->bindFlags() & D3D11_BIND_VERTEX_BUFFER) && ValidateIAHazard(pVertexBuffer)) {
++      BasaltNoteInputBuffer(
++          "IASetVertexBuffers", (int)slot, ppVertexBuffers[slot - StartSlot], pStrides ? pStrides[slot - StartSlot] : 0,
++          pOffsets ? pOffsets[slot - StartSlot] : 0, D3D11_BIND_VERTEX_BUFFER
++      );
++      // Basalt: bind what the game passes, as DXVK does; see IASetIndexBuffer.
++      if (pVertexBuffer && pVertexBuffer->buffer()) {
+         bool replaced = false;
+         auto &entry = VertexBuffers.bind(slot, {pVertexBuffer}, replaced, !pVertexBuffer->hazardsFree());
+         if (!replaced) {
