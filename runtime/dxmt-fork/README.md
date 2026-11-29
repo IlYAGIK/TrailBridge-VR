@@ -102,24 +102,17 @@ decision in `docs/DXMT-INTEROP.md`). These patches are MIT like the rest of Basa
   - Without the variable the only cost is one flag test per draw. The file may hold
     shader hashes and buffer contents of the game; it stays on this Mac.
 - `patches/0015-keep-input-buffers-bound-beside-uavs.patch` — keep a vertex or index buffer
-  bound in the input assembler while the same buffer is bound as an output-merger UAV, as
-  Direct3D 11 and DXVK do. DXMT dropped the input binding in both orders, so every draw from
-  such a buffer was skipped. GORN 2's draw census showed all draws of one mesh skipped this way
-  while enemies were on screen, and its enemies' bodies were invisible. Only a stream-output
-  target still keeps a buffer out of the input assembler.
-- `patches/0016-keep-render-pass-barriers-beside-an-omitted-one.patch` — a Metal render pass
-  cannot order vertex work after fragment work. When a draw reads in the vertex stage a buffer
-  that the fragment stage writes, as with GORN 2's mesh buffers once they stay bound (0015),
-  DXMT warned on every such draw and also dropped the barriers a render pass can express, such
-  as the tile barrier that orders UAV writes between draws. It now warns once per process and
-  keeps those barriers.
+  bound in the input assembler while the same buffer is bound as an output-merger UAV, as DXVK
+  does. DXMT dropped the input binding in both orders, so every draw from such a buffer was
+  skipped.
 - `patches/0017-bind-input-buffers-as-dxvk-does.patch` — bind the vertex and index buffers a
   game passes, as DXVK does. DXMT refused an index buffer created without
   `D3D11_BIND_INDEX_BUFFER`, a vertex buffer without `D3D11_BIND_VERTEX_BUFFER`, and either one
   while it was a stream-output target, and dropped every draw from it. Unity's
   `Graphics.RenderPrimitivesIndexed` takes an index buffer that a game may create as a structured
   `GraphicsBuffer`; GORN 2 uses that call, and its draw census showed every draw of its enemies'
-  bodies dropped for want of an index buffer. A staging buffer still binds nothing, and a
+  bodies dropped for want of an index buffer; with this patch they are drawn. A staging buffer
+  still binds nothing, and a
   `WRITE_DISCARD` map refreshes a vertex buffer bound without its flag. The log says, a few times
   per process, when such a buffer is bound. `SOSetTargets` now empties the slots past the buffers
   it is given, as Direct3D 11 specifies. With `DXMT_BASALT_DRAW_CENSUS` set, the census also

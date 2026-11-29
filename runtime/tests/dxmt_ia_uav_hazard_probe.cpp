@@ -1,18 +1,15 @@
 // Draws a triangle from a vertex buffer and an index buffer that are also
-// bound as output-merger UAVs, as GORN 2 does with one mesh in its fights.
-// Direct3D 11 keeps both input bindings; the Basalt DXMT fork (patch 0015)
-// does too. The pixel shader also writes both buffers, past the bytes the
-// draws read, so every draw reads in the vertex stage a buffer that the
-// fragment stage writes: a barrier a Metal render pass cannot express, which
-// DXMT reports once (patch 0016). Each pass draws twice, with the UAVs bound
+// bound as output-merger UAVs. DXVK keeps both input bindings; the Basalt
+// DXMT fork (patch 0015) does too. The pixel shader also writes both buffers,
+// past the bytes the draws read. Each pass draws twice, with the UAVs bound
 // after the input buffers and with the input buffers bound after the UAVs.
 // Each time the render target must show the triangle, and the shader's writes
 // must land.
 //
 // It then draws from an index buffer and a vertex buffer created without their
 // input-assembler bind flags, as Unity's Graphics.RenderPrimitivesIndexed may
-// pass a structured GraphicsBuffer: DXVK binds them, and so does the fork
-// (patch 0017). A dynamic vertex buffer without its bind flag must be read
+// pass a structured GraphicsBuffer, and GORN 2 does for its enemies' bodies:
+// DXVK binds them, and so does the fork (patch 0017). A dynamic vertex buffer without its bind flag must be read
 // from its new allocation after each WRITE_DISCARD map. Last, SOSetTargets
 // with fewer buffers must leave the remaining stream-output slots empty, as
 // Direct3D 11 specifies.

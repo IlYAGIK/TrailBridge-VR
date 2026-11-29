@@ -1,18 +1,10 @@
 Keep vertex and index buffers bound beside output-merger UAVs.
 
-Direct3D 11 unbinds conflicting SRVs, compute-stage UAVs and stream-output
-targets when a UAV is bound in the output merger, and it keeps a buffer out of
-the input assembler only while the buffer is a stream-output target. DXMT also
-dropped a vertex or index buffer that was bound as an output-merger UAV, in
-both orders: binding the UAV unbound the input buffer, and binding the input
-buffer was refused while the UAV was bound.
-
-Some games write to a mesh's own buffers from the pixel shader while drawing
-it. In GORN 2's draw census one mesh of 24402 indices reached DXMT with no
-index buffer and no second vertex stream in the depth, shadow and colour
-passes, only while enemies were on screen, and DXMT skipped all 100 of these
-draws. The enemies' bodies were invisible while armour, weapons, eyes and
-teeth showed. DXVK keeps such buffers bound as well.
+DXMT dropped a vertex or index buffer that was bound as an output-merger
+UAV, in both orders: binding the UAV unbound the input buffer, and binding
+the input buffer was refused while the UAV was bound, so every draw from
+such a buffer was skipped. Some games write to a mesh's own buffers from the
+pixel shader while drawing it. DXVK keeps such buffers bound.
 diff --git a/src/d3d11/d3d11_context_impl.cpp b/src/d3d11/d3d11_context_impl.cpp
 index fb2743e..cb6faf5 100644
 --- a/src/d3d11/d3d11_context_impl.cpp

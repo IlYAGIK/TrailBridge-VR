@@ -31,17 +31,12 @@ All notable changes to TrailBridge VR are documented here.
 - Saved session logs, metrics and diagnostic reports, and the logs of Wine commands, are named
   TrailBridgeVR instead of BasaltVR.
 - The Direct3D 11 layer keeps a game's vertex or index buffer bound while the game also binds that
-  buffer for writing in the pixel shader, as Direct3D 11 does. Before, every such draw was skipped
-  without a message. In GORN 2, whose enemies' bodies were invisible, the draw census showed all
-  draws of one mesh skipped this way while enemies were on screen.
-- When a pixel shader writes a buffer that the same draws read as vertex or index data, the
-  Direct3D 11 layer now warns once that a Metal render pass cannot order those reads after the
-  writes, instead of on every draw. It also keeps the barriers that order the shader's writes
-  between draws; before, it dropped them as well.
+  buffer for writing in the pixel shader, as DXVK does. Before, every such draw was skipped without
+  a message.
 - The Direct3D 11 layer draws from the index and vertex buffers a game passes even when the game
   created them without those bind flags, as DXVK does. Unity's Graphics.RenderPrimitivesIndexed
-  can take such an index buffer, and every draw from it was skipped. GORN 2 uses that call, and its
-  draw census showed every draw of its enemies' bodies skipped without an index buffer.
+  can take such an index buffer, and every draw from it was skipped. GORN 2 draws its enemies'
+  bodies this way; they were invisible and now show in the headset.
 - Play brings an environment's DXMT files up to date with the app, as it already did for the OpenXR
   runtime. Before, a DXMT fix in a new build reached an environment only through "Prepare", which is
   offered only while an environment is not ready yet.
