@@ -101,6 +101,12 @@ decision in `docs/DXMT-INTEROP.md`). These patches are MIT like the rest of Basa
     `DXMT_BASALT_DRAW_CENSUS_WINDOW_MS` each (default 60).
   - Without the variable the only cost is one flag test per draw. The file may hold
     shader hashes and buffer contents of the game; it stays on this Mac.
+- `patches/0015-keep-input-buffers-bound-beside-uavs.patch` — keep a vertex or index buffer
+  bound in the input assembler while the same buffer is bound as an output-merger UAV, as
+  Direct3D 11 and DXVK do. DXMT dropped the input binding in both orders, so every draw from
+  such a buffer was skipped. GORN 2's draw census showed all draws of one mesh skipped this way
+  while enemies were on screen, and its enemies' bodies were invisible. Only a stream-output
+  target still keeps a buffer out of the input assembler.
 
 ## Building
 

@@ -30,6 +30,10 @@ All notable changes to TrailBridge VR are documented here.
   folder, as in some folders added by hand, and never write through a symbolic link.
 - Saved session logs, metrics and diagnostic reports, and the logs of Wine commands, are named
   TrailBridgeVR instead of BasaltVR.
+- The Direct3D 11 layer keeps a game's vertex or index buffer bound while the game also binds that
+  buffer for writing in the pixel shader, as Direct3D 11 does. Before, every such draw was skipped
+  without a message. In GORN 2, whose enemies' bodies were invisible, the draw census showed all
+  draws of one mesh skipped this way while enemies were on screen.
 - The app's short lists of actions, such as a game's "…", Save in the session log and Change on the
   Stream page, open in a popover instead of a pull-down menu. On macOS 27 such a menu sometimes
   left the window without mouse and keyboard input, with the spinning cursor, until another app came

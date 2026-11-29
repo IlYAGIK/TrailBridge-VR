@@ -148,6 +148,7 @@ fi
     dxmt_iosurface_probe \
     dxmt_iosurface_pixel_source \
     dxmt_draw_census_probe \
+    dxmt_ia_uav_hazard_probe \
     frame_timer_probe \
     steamwebhelper_compat
 
@@ -159,6 +160,7 @@ cp "${build_dir}/bin/dxmt_window_swapchain_probe.exe" "${probe_dir}/dxmt_window_
 cp "${build_dir}/bin/dxmt_iosurface_probe.exe" "${probe_dir}/dxmt_iosurface_probe.exe"
 cp "${build_dir}/bin/dxmt_iosurface_pixel_source.exe" "${probe_dir}/dxmt_iosurface_pixel_source.exe"
 cp "${build_dir}/bin/dxmt_draw_census_probe.exe" "${probe_dir}/dxmt_draw_census_probe.exe"
+cp "${build_dir}/bin/dxmt_ia_uav_hazard_probe.exe" "${probe_dir}/dxmt_ia_uav_hazard_probe.exe"
 cp "${build_dir}/bin/d3d11_runtime_smoke.exe" "${probe_dir}/d3d11_runtime_smoke.exe"
 cp "${build_dir}/bin/frame_timer_probe.exe" "${probe_dir}/frame_timer_probe.exe"
 
@@ -340,6 +342,11 @@ if [[ -f ${fork_install}/x86_64-windows/d3d11.dll && -f ${fork_install}/x86_64-u
         exit 1
     fi
     print "PASS: draw census writes draws and dropped draws only when asked"
+
+    # Vertex and index buffers also bound as output-merger UAVs stay bound
+    # (patch 0015), in both orders, as GORN 2 needs for one mesh in its fights.
+    WINEPREFIX=${wine_prefix} WINEARCH=win64 WINEDEBUG=-all MVK_CONFIG_LOG_LEVEL=0 \
+        "${wine_root}/bin/wine" ./dxmt_ia_uav_hazard_probe.exe
 
     # Cross-process zero-copy pixel proof (docs/DXMT-INTEROP.md acceptance
     # test 2): a Wine process renders a known pattern into a gated texture
