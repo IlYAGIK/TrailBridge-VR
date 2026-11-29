@@ -591,7 +591,7 @@ struct DiagnosticReportSheet: View {
             Button(L(.diagnosticsBugForm)) { NSWorkspace.shared.open(Self.bugReportURL) }
                 .help(L(.diagnosticsBugFormHelp))
             Spacer()
-            Menu {
+            TBActionList {
                 Button(L(.diagnosticsMarkdown)) { save(asJSON: false) }
                 Button(L(.diagnosticsJSON)) { save(asJSON: true) }
             } label: {
@@ -601,7 +601,7 @@ struct DiagnosticReportSheet: View {
                     .background(TB.quietFill, in: RoundedRectangle(cornerRadius: TB.Radius.quietButton))
                     .overlay(RoundedRectangle(cornerRadius: TB.Radius.quietButton).strokeBorder(TB.quietBorder))
             }
-            .menuStyle(.button).buttonStyle(.plain).fixedSize()
+            .buttonStyle(.plain).fixedSize()
             .disabled(!reportIsCurrent)
             Button(copied ? L(.diagnosticsCopied) : L(.diagnosticsCopy)) {
                 guard reportIsCurrent else { return }

@@ -462,7 +462,7 @@ private struct SessionSettingsCard: View {
     }
 
     private var settingsMenu: some View {
-        Menu {
+        TBActionList {
             if let selectedProfile = model.selectedLaunchProfileName {
                 Button(L(.streamProfileSettings, model.gameTitle(forProfile: selectedProfile))) {
                     editingProfileSettings = ProfileSettingsSelection(name: selectedProfile)
@@ -478,9 +478,7 @@ private struct SessionSettingsCard: View {
                 .overlay(RoundedRectangle(cornerRadius: TB.Radius.quietButton).strokeBorder(TB.emberBorder))
                 .opacity(active ? 0.5 : 1)
         }
-        .menuStyle(.button)
         .buttonStyle(.plain)
-        .menuIndicator(.hidden)
         .fixedSize()
         .disabled(active)
         .help(L(.streamChangesNextLaunch))
@@ -699,7 +697,7 @@ private struct SessionLogCard: View {
         .buttonStyle(TBQuietButtonStyle(compact: true))
         .help(L(.streamCopyLogHelp))
         .disabled(console.log.isEmpty)
-        Menu {
+        TBActionList {
             Button(L(.streamSaveLog)) { saveLog() }.disabled(console.log.isEmpty)
             Button(L(.streamExportMetrics)) { saveMetrics() }.disabled(console.samples.isEmpty)
         } label: {
@@ -712,9 +710,7 @@ private struct SessionLogCard: View {
                 .overlay(RoundedRectangle(cornerRadius: TB.Radius.panelButton).strokeBorder(TB.quietBorder))
                 .opacity(console.log.isEmpty && console.samples.isEmpty ? 0.5 : 1)
         }
-        .menuStyle(.button)
         .buttonStyle(.plain)
-        .menuIndicator(.hidden)
         .fixedSize()
         .help(L(.streamSaveHelp))
         .disabled(console.log.isEmpty && console.samples.isEmpty)

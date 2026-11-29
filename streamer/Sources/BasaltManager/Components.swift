@@ -464,6 +464,74 @@ struct TBIconButtonStyle: ButtonStyle {
     }
 }
 
+/// A button that lists actions in a popover, where a pull-down `Menu` was.
+/// On macOS 27 such a menu could leave the window without mouse and keyboard
+/// events once it closed, until another app came to the front (see
+/// `ActionListChoice`). The content is written as for a `Menu`: buttons,
+/// dividers, `ForEach` and conditions. A row closes the popover, and its
+/// action runs once the popover has closed.
+struct TBActionList<Content: View, Label: View>: View {
+    @ViewBuilder var content: Content
+    @ViewBuilder var label: Label
+    @State private var isShown = false
+    @State private var choice = ActionListChoice<() -> Void>()
+
+    var body: some View {
+        Button { isShown = true } label: { label }
+            .popover(isPresented: $isShown, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 2) {
+                    content
+                }
+                .buttonStyle(TBActionListRowStyle { action in
+                    choice.pick(action)
+                    isShown = false
+                })
+                .padding(5)
+                .fixedSize()
+            }
+            .onChange(of: isShown) { _, shown in
+                guard !shown, let action = choice.takeOnClose() else { return }
+                // The popover has begun to close; the action runs after this update.
+                Task { @MainActor in action() }
+            }
+    }
+}
+
+/// A row of a `TBActionList`: as wide as the list and highlighted under the
+/// pointer, as a menu item is. Its action goes to `pick`, which closes the list.
+private struct TBActionListRowStyle: PrimitiveButtonStyle {
+    let pick: (@escaping () -> Void) -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        Row(configuration: configuration, pick: pick)
+    }
+
+    private struct Row: View {
+        let configuration: Configuration
+        let pick: (@escaping () -> Void) -> Void
+        @Environment(\.isEnabled) private var isEnabled
+        @State private var hovering = false
+
+        var body: some View {
+            Button { pick(configuration.trigger) } label: {
+                configuration.label
+                    .font(TB.Typography.body)
+                    .foregroundStyle(configuration.role == .destructive ? TB.dangerText : TB.textPrimary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 24)
+                    .background(hovering && isEnabled ? TB.selectionFill : .clear,
+                                in: RoundedRectangle(cornerRadius: 5))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .opacity(isEnabled ? 1 : 0.45)
+            .onHover { hovering = $0 }
+        }
+    }
+}
+
 /// Keep work visible without motion when the system requests it.
 struct TBProgressIndicator: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

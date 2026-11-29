@@ -176,7 +176,7 @@ private struct BottleRow: View {
     }
 
     private var actionsMenu: some View {
-        Menu {
+        TBActionList {
             Button(L(.libraryShowInFinder)) {
                 NSWorkspace.shared.activateFileViewerSelecting([bottle.prefix])
             }
@@ -198,7 +198,7 @@ private struct BottleRow: View {
                 .background(TB.quietFill, in: RoundedRectangle(cornerRadius: TB.Radius.primaryButton))
                 .overlay(RoundedRectangle(cornerRadius: TB.Radius.primaryButton).strokeBorder(TB.quietBorder))
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .buttonStyle(.plain).fixedSize()
         .accessibilityLabel(L(.environmentActions, bottle.name))
         .help(L(.environmentActions, bottle.name))
     }

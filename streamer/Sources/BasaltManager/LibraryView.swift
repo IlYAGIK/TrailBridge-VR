@@ -238,7 +238,7 @@ struct LibraryView: View {
         .searchable(text: $search, placement: .toolbar, prompt: L(.librarySearch))
         .toolbar {
             ToolbarItem {
-                Menu {
+                TBActionList {
                     Button(L(.libraryAddSteam)) { sheet = .steamGameWizard }
                     Button(L(.libraryAddGame)) { sheet = .addGame }
                     Button(L(.libraryAddGameFolder)) { sheet = .addGameFolder }
@@ -254,7 +254,7 @@ struct LibraryView: View {
                 .help(L(.libraryAddHelp))
             }
             ToolbarItem {
-                Menu {
+                TBActionList {
                     Toggle(L(.libraryVROnly), isOn: $model.libraryVROnly)
                     Toggle(L(.libraryShowTools), isOn: $model.libraryShowTools)
                 } label: {
@@ -406,7 +406,7 @@ private struct BSManagerActions: View {
                 }
                 .disabled(model.sessionState.isActive)
             } else if !model.bsManagerInstallations.isEmpty {
-                Menu {
+                TBActionList {
                     ForEach(model.bsManagerInstallations) { installation in
                         Button(installation.bottleName) {
                             model.launchBSManager(installation)
@@ -419,7 +419,7 @@ private struct BSManagerActions: View {
                 .disabled(model.sessionState.isActive)
             }
 
-            Menu {
+            TBActionList {
                 Button(model.bsManagerInstallations.isEmpty
                        ? L(.libraryInstallWindows) : L(.libraryUpdateWindows)) {
                     chooseBSManagerInstaller(model, present: present)
@@ -439,7 +439,6 @@ private struct BSManagerActions: View {
                         .labelStyle(.iconOnly)
                 }
             }
-            .menuIndicator(model.bsManagerInstallations.isEmpty ? .visible : .hidden)
             .fixedSize()
             .accessibilityLabel(model.bsManagerInstallations.isEmpty ? L(.libraryInstallBSManagerAction) : L(.libraryMoreBSManager))
             .help(L(.libraryBSManagerHelp))
@@ -792,7 +791,7 @@ private struct GameTile<SetupAction: View, MenuItems: View>: View {
 
                 HStack(spacing: 8) {
                     primaryAction
-                    Menu { menu } label: {
+                    TBActionList { menu } label: {
                         Image(systemName: "ellipsis")
                             .font(TB.Typography.body.weight(.semibold))
                             .foregroundStyle(TB.textTertiary)
@@ -800,9 +799,7 @@ private struct GameTile<SetupAction: View, MenuItems: View>: View {
                             .background(TB.quietFill, in: RoundedRectangle(cornerRadius: TB.Radius.primaryButton))
                             .overlay(RoundedRectangle(cornerRadius: TB.Radius.primaryButton).strokeBorder(TB.quietBorder))
                     }
-                    .menuStyle(.button)
                     .buttonStyle(.plain)
-                    .menuIndicator(.hidden)
                     .fixedSize()
                     .accessibilityLabel(L(.commonMoreActions))
                     .help(L(.commonMoreActions))

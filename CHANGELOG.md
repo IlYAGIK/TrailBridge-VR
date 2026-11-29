@@ -30,6 +30,10 @@ All notable changes to TrailBridge VR are documented here.
   folder, as in some folders added by hand, and never write through a symbolic link.
 - Saved session logs, metrics and diagnostic reports, and the logs of Wine commands, are named
   TrailBridgeVR instead of BasaltVR.
+- The app's short lists of actions, such as a game's "…", Save in the session log and Change on the
+  Stream page, open in a popover instead of a pull-down menu. On macOS 27 such a menu sometimes
+  left the window without mouse and keyboard input, with the spinning cursor, until another app came
+  to the front, and the chosen action never ran.
 - Add Steam Game lists four more games as verified in the headset: Electrician Simulator VR, already
   among the README's tested games, and Gunman Contracts - Stand Alone, Beat Saber and SUPERHOT VR,
   which the README now lists too. These three were tested as games added from a folder.
