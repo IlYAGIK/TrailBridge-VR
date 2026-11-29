@@ -36,6 +36,7 @@ final class StringsES: LocalizationTable {
         .modelSkippedWineSweep: "Se omitió la limpieza de procesos restantes del motor Wine compartido\n",
         .modelRemovedWineProcesses: "Procesos Wine restantes eliminados: %1$lld\n",
         .modelBottleClean: "No quedan procesos en el entorno\n",
+        .modelDXMTSynchronized: "El módulo gráfico (DXMT) del entorno se actualizó a esta compilación\n",
         .modelRuntimeSynchronized: "El módulo OpenXR está sincronizado con esta compilación\n",
         .modelStartingSteamPrerequisite: "Iniciando Steam antes del juego…\n",
         .modelWaitingSteamIPC: "Esperando el inicio de sesión de Steam y la comunicación con el juego…\n",

@@ -36,6 +36,7 @@ final class StringsJA: LocalizationTable {
         .modelSkippedWineSweep: "共有Wineエンジンの残存プロセスの整理をスキップしました\n",
         .modelRemovedWineProcesses: "残存Wineプロセスを%1$lld件終了しました\n",
         .modelBottleClean: "環境内に残っているプロセスはありません\n",
+        .modelDXMTSynchronized: "環境のグラフィックモジュール(DXMT)をこのビルドに更新しました\n",
         .modelRuntimeSynchronized: "OpenXRランタイムをこのビルドと同期しました\n",
         .modelStartingSteamPrerequisite: "ゲームに必要なSteamを起動中…\n",
         .modelWaitingSteamIPC: "Steamへのログインとゲームとの通信を待機中…\n",

@@ -1454,11 +1454,19 @@ final class BasaltAppModel: ObservableObject {
             // the next start, in case this app never gets to stop it.
             beginSessionMarker(bottle: try manager.loadProfile(profileName).bottleName,
                                settings: launchSettings)
-            try await Task.detached {
+            // The DXMT files too: an environment prepared by an older build
+            // keeps its DXMT until something replaces it, and "Prepare" is
+            // offered only while an environment is not ready.
+            let dxmtUpdated = try await Task.detached {
                 let profile = try manager.loadProfile(profileName)
+                let updated = try manager.syncDXMT(in: profile.bottleName)
                 try manager.syncRuntime(in: profile.bottleName)
+                return updated
             }.value
             try ensureCurrent()
+            if dxmtUpdated {
+                appendLog(L10n.string(.modelDXMTSynchronized))
+            }
             appendLog(L10n.string(.modelRuntimeSynchronized))
 
             _ = try manager.installSteamWebHelperCompatibility(

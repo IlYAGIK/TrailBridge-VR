@@ -36,6 +36,7 @@ final class StringsKO: LocalizationTable {
         .modelSkippedWineSweep: "공유 Wine 엔진의 남은 프로세스 정리를 건너뛰었어요\n",
         .modelRemovedWineProcesses: "남은 Wine 프로세스 정리 완료: %1$lld개\n",
         .modelBottleClean: "환경에 남은 프로세스가 없어요\n",
+        .modelDXMTSynchronized: "환경의 그래픽 모듈(DXMT)을 이 빌드로 업데이트했어요\n",
         .modelRuntimeSynchronized: "OpenXR 런타임이 이 빌드와 동기화되었어요\n",
         .modelStartingSteamPrerequisite: "게임에 필요한 Steam 시작 중…\n",
         .modelWaitingSteamIPC: "Steam 로그인과 게임 연결을 기다리는 중…\n",

@@ -33,6 +33,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case modelSkippedWineSweep
     case modelRemovedWineProcesses
     case modelBottleClean
+    case modelDXMTSynchronized
     case modelRuntimeSynchronized
     case modelStartingSteamPrerequisite
     case modelWaitingSteamIPC

@@ -973,9 +973,55 @@ public final class BottleManager: @unchecked Sendable {
         if bottle.engineID != compatibleEngine.id {
             bottle = try replacePinnedEngine(in: bottle, with: compatibleEngine)
         }
-        let fork = repoRoot.appendingPathComponent("runtime/build/dxmt/fork-install")
-        let windows = fork.appendingPathComponent("x86_64-windows")
-        let unix = fork.appendingPathComponent("x86_64-unix/winemetal.so")
+        if let missing = missingDXMTArtifact() {
+            throw BottleToolError("Missing Basalt DXMT artifact: \(missing.path)")
+        }
+        try copyDXMTArtifacts(into: bottle)
+        bottle.dxmtInstalled = true
+        try saveBottle(bottle)
+        return bottle
+    }
+
+    /// Brings a stopped bottle's Basalt DXMT files in line with this build
+    /// before a launch, as `syncRuntime` does for the OpenXR runtime, so a
+    /// DXMT fix in a newer build reaches environments that an older build
+    /// prepared: "Prepare" is offered only while an environment is not ready.
+    /// Only a bottle that has DXMT on the pinned engine this build uses is
+    /// touched; one on another engine still needs "Prepare", which replaces
+    /// the engine. Unchanged files are left alone, and a build without the
+    /// DXMT fork changes nothing. True when a file was replaced. Call it only
+    /// while the bottle's wineserver is stopped.
+    @discardableResult
+    public func syncDXMT(in name: String) throws -> Bool {
+        let bottle = try loadBottle(name)
+        guard bottle.dxmtInstalled, bottle.engineKind == .pinned,
+              engines().contains(where: {
+                  $0.kind == .pinned && $0.supportsBasaltDXMT && $0.id == bottle.engineID
+              }),
+              missingDXMTArtifact() == nil else { return false }
+        return try copyDXMTArtifacts(into: bottle)
+    }
+
+    private static let dxmtWindowsModules = ["d3d10core.dll", "d3d11.dll", "dxgi.dll", "winemetal.dll"]
+
+    private var dxmtForkInstall: URL {
+        repoRoot.appendingPathComponent("runtime/build/dxmt/fork-install")
+    }
+
+    /// The first file of the built DXMT fork that is not there, if any.
+    private func missingDXMTArtifact() -> URL? {
+        let sources = Self.dxmtWindowsModules.map {
+            dxmtForkInstall.appendingPathComponent("x86_64-windows").appendingPathComponent($0)
+        } + [dxmtForkInstall.appendingPathComponent("x86_64-unix/winemetal.so")]
+        return sources.first { !fileManager.fileExists(atPath: $0.path) }
+    }
+
+    /// Copies the built DXMT fork into the bottle's engine and its
+    /// `system32`. True when a file was replaced.
+    @discardableResult
+    private func copyDXMTArtifacts(into bottle: ManagedBottle) throws -> Bool {
+        let windows = dxmtForkInstall.appendingPathComponent("x86_64-windows")
+        let unix = dxmtForkInstall.appendingPathComponent("x86_64-unix/winemetal.so")
         let engineRoot = URL(fileURLWithPath: bottle.engineRootPath)
         let engineWindows = engineRoot.appendingPathComponent("lib/wine/x86_64-windows")
         let engineUnix = engineRoot.appendingPathComponent("lib/wine/x86_64-unix/winemetal.so")
@@ -983,21 +1029,14 @@ public final class BottleManager: @unchecked Sendable {
             .appendingPathComponent("drive_c/windows/system32")
         try fileManager.createDirectory(at: engineWindows, withIntermediateDirectories: true)
         try fileManager.createDirectory(at: system32, withIntermediateDirectories: true)
-        for dll in ["d3d10core.dll", "d3d11.dll", "dxgi.dll", "winemetal.dll"] {
+        var changed = false
+        for dll in Self.dxmtWindowsModules {
             let source = windows.appendingPathComponent(dll)
-            guard fileManager.fileExists(atPath: source.path) else {
-                throw BottleToolError("Missing Basalt DXMT artifact: \(source.path)")
-            }
-            try copyFile(source, to: engineWindows.appendingPathComponent(dll))
-            try copyFile(source, to: system32.appendingPathComponent(dll))
+            if try copyFile(source, to: engineWindows.appendingPathComponent(dll)) { changed = true }
+            if try copyFile(source, to: system32.appendingPathComponent(dll)) { changed = true }
         }
-        guard fileManager.fileExists(atPath: unix.path) else {
-            throw BottleToolError("Missing Basalt DXMT artifact: \(unix.path)")
-        }
-        try copyFile(unix, to: engineUnix)
-        bottle.dxmtInstalled = true
-        try saveBottle(bottle)
-        return bottle
+        if try copyFile(unix, to: engineUnix) { changed = true }
+        return changed
     }
 
     /// Replaces only the bottle's isolated Wine program files. The prefix,
@@ -2155,9 +2194,13 @@ public final class BottleManager: @unchecked Sendable {
     }
 
     /// Copies `source` over `destination` unless the bytes already match.
-    private func copyFile(_ source: URL, to destination: URL) throws {
+    /// Writes `source` over `destination` unless both already hold the same
+    /// bytes. True when it wrote.
+    @discardableResult
+    private func copyFile(_ source: URL, to destination: URL) throws -> Bool {
         let bytes = try Data(contentsOf: source)
-        if (try? Data(contentsOf: destination)) != bytes {
+        let changed = (try? Data(contentsOf: destination)) != bytes
+        if changed {
             try bytes.write(to: destination, options: .atomic)
         }
         if let attributes = try? fileManager.attributesOfItem(atPath: source.path),
@@ -2165,5 +2208,6 @@ public final class BottleManager: @unchecked Sendable {
             try? fileManager.setAttributes([.posixPermissions: permissions],
                                            ofItemAtPath: destination.path)
         }
+        return changed
     }
 }

@@ -34,6 +34,9 @@ All notable changes to TrailBridge VR are documented here.
   buffer for writing in the pixel shader, as Direct3D 11 does. Before, every such draw was skipped
   without a message. In GORN 2, whose enemies' bodies were invisible, the draw census showed all
   draws of one mesh skipped this way while enemies were on screen.
+- Play brings an environment's DXMT files up to date with the app, as it already did for the OpenXR
+  runtime. Before, a DXMT fix in a new build reached an environment only through "Prepare", which is
+  offered only while an environment is not ready yet.
 - The app's short lists of actions, such as a game's "…", Save in the session log and Change on the
   Stream page, open in a popover instead of a pull-down menu. On macOS 27 such a menu sometimes
   left the window without mouse and keyboard input, with the spinning cursor, until another app came
