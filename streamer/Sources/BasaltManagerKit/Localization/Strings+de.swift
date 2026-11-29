@@ -44,7 +44,7 @@ final class StringsDE: LocalizationTable {
         .modelStreamerExitedBeforeReady: "Der Streaming-Prozess endete, bevor das VR-Modul bereit war (Status %1$@).",
         .modelWaitingHeadset: "Der Streaming-Prozess wartet noch auf das Headset. ALVR geöffnet und Quest wach halten, dann erneut versuchen.",
         .modelOpenVRReinstalled: "Steam hat openvr_api.dll wiederhergestellt; OpenVR-Unterstützung erneut installiert\n",
-        .modelGameFixVTOLEyes: "VTOL VR: Jedes Auge wird jetzt in einem eigenen Durchgang gezeichnet, damit das rechte Auge nicht schwarz bleibt (OpenVRSettings.asset; das Original liegt daneben)\n",
+        .modelGameFixSeparateEyePasses: "%1$@: Jedes Auge wird jetzt in einem eigenen Durchgang gezeichnet, damit das rechte Auge nicht schwarz bleibt (OpenVRSettings.asset; das Original liegt daneben)\n",
         .modelGameFixFailed: "Eine Spielkorrektur konnte nicht angewendet werden: %1$@\n",
         .uninstallSection: "TrailBridge VR entfernen",
         .uninstallHelp: "Entfernt alles, was die App auf diesem Mac abgelegt hat – Umgebungen mit ihren Spielen, Downloads, Einstellungen, Protokolle und Caches – und legt die App in den Papierkorb.",

@@ -44,7 +44,7 @@ final class StringsRU: LocalizationTable {
         .modelStreamerExitedBeforeReady: "Транслятор завершился до готовности модуля VR (код %1$@).",
         .modelWaitingHeadset: "Транслятор всё ещё ожидает шлем. Оставьте ALVR открытым, выведите Quest из сна и повторите попытку.",
         .modelOpenVRReinstalled: "Steam восстановил openvr_api.dll; поддержка OpenVR установлена заново\n",
-        .modelGameFixVTOLEyes: "VTOL VR: включена отрисовка каждого глаза отдельно, чтобы правый глаз не был чёрным (OpenVRSettings.asset; исходный файл сохранён рядом)\n",
+        .modelGameFixSeparateEyePasses: "%1$@: включена отрисовка каждого глаза отдельно, чтобы правый глаз не был чёрным (OpenVRSettings.asset; исходный файл сохранён рядом)\n",
         .modelGameFixFailed: "Не удалось применить исправление для игры: %1$@\n",
         .uninstallSection: "Удаление TrailBridge VR",
         .uninstallHelp: "Удаляет всё, что приложение положило на этот Mac: окружения с играми, загрузки, настройки, журналы и кэши, — а само приложение отправляет в Корзину.",

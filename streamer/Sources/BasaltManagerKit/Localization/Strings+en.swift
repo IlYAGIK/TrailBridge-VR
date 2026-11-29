@@ -44,7 +44,7 @@ final class StringsEN: LocalizationTable {
         .modelStreamerExitedBeforeReady: "The streamer exited before the VR runtime became ready (status %1$@).",
         .modelWaitingHeadset: "The streamer is still waiting for the headset. Keep ALVR open and the Quest awake, then try again.",
         .modelOpenVRReinstalled: "Steam restored openvr_api.dll; OpenVR support reinstalled\n",
-        .modelGameFixVTOLEyes: "VTOL VR: set to draw each eye in its own pass, so the right eye is not black (OpenVRSettings.asset; the original is kept beside it)\n",
+        .modelGameFixSeparateEyePasses: "%1$@: set to draw each eye in its own pass, so the right eye is not black (OpenVRSettings.asset; the original is kept beside it)\n",
         .modelGameFixFailed: "Could not apply a game fix: %1$@\n",
         .uninstallSection: "Remove TrailBridge VR",
         .uninstallHelp: "Removes everything the app put on this Mac — environments with their games, downloads, settings, logs and caches — and moves the app to the Trash.",

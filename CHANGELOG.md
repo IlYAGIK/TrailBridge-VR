@@ -24,6 +24,10 @@ All notable changes to TrailBridge VR are documented here.
   waits for it to connect again; before, that waited until its connection timed out, half a minute
   or more. When ALVR on the connected headset is restarted, the session connects to it again within
   seconds; before, its announcements were ignored while the old connection lasted.
+- GORN 2 is switched to one render pass per eye before every launch, as VTOL VR is; without it the
+  right eye stays black. The game's original OpenVRSettings.asset is kept beside it. These fixes now
+  change the copy of the game that the launch starts, also when it sits in a folder below the game
+  folder, as in some folders added by hand, and never write through a symbolic link.
 - Saved session logs, metrics and diagnostic reports, and the logs of Wine commands, are named
   TrailBridgeVR instead of BasaltVR.
 - Add Steam Game lists four more games as verified in the headset: Electrician Simulator VR, already

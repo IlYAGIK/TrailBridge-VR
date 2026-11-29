@@ -44,7 +44,7 @@ final class StringsPL: LocalizationTable {
         .modelStreamerExitedBeforeReady: "Proces transmisji zakończył się przed przygotowaniem modułu VR (kod %1$@).",
         .modelWaitingHeadset: "Proces transmisji nadal czeka na gogle. Pozostaw ALVR otwarty, wybudź Quest i spróbuj ponownie.",
         .modelOpenVRReinstalled: "Steam przywrócił openvr_api.dll; ponownie zainstalowano obsługę OpenVR\n",
-        .modelGameFixVTOLEyes: "VTOL VR: każde oko jest teraz rysowane w osobnym przebiegu, żeby prawe oko nie było czarne (OpenVRSettings.asset; oryginał zachowano obok)\n",
+        .modelGameFixSeparateEyePasses: "%1$@: każde oko jest teraz rysowane w osobnym przebiegu, żeby prawe oko nie było czarne (OpenVRSettings.asset; oryginał zachowano obok)\n",
         .modelGameFixFailed: "Nie udało się zastosować poprawki gry: %1$@\n",
         .uninstallSection: "Usuwanie TrailBridge VR",
         .uninstallHelp: "Usuwa wszystko, co aplikacja umieściła na tym Macu (środowiska z grami, pobrane pliki, ustawienia, dzienniki i pamięci podręczne), a samą aplikację przenosi do Kosza.",

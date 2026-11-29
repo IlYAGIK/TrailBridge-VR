@@ -44,7 +44,7 @@ final class StringsKO: LocalizationTable {
         .modelStreamerExitedBeforeReady: "VR 모듈이 준비되기 전에 스트리밍 프로세스가 종료되었어요(코드 %1$@).",
         .modelWaitingHeadset: "아직 헤드셋을 기다리고 있어요. ALVR을 열어 두고 Quest가 절전 상태가 아닌지 확인한 뒤 다시 시도하세요.",
         .modelOpenVRReinstalled: "Steam이 openvr_api.dll을 복원하여 OpenVR 지원을 다시 설치했어요\n",
-        .modelGameFixVTOLEyes: "VTOL VR: 오른쪽 눈이 검게 나오지 않도록 두 눈을 각각 따로 그리게 설정했어요 (OpenVRSettings.asset, 원본은 옆에 보관)\n",
+        .modelGameFixSeparateEyePasses: "%1$@: 오른쪽 눈이 검게 나오지 않도록 두 눈을 각각 따로 그리게 설정했어요 (OpenVRSettings.asset, 원본은 옆에 보관)\n",
         .modelGameFixFailed: "게임 수정을 적용하지 못했어요: %1$@\n",
         .uninstallSection: "TrailBridge VR 제거",
         .uninstallHelp: "앱이 이 Mac에 둔 모든 것(게임이 들어 있는 환경, 다운로드, 설정, 로그, 캐시)을 지우고 앱은 휴지통으로 옮겨요.",

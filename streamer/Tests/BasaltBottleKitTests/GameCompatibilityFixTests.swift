@@ -62,6 +62,135 @@ final class GameCompatibilityFixTests: XCTestCase {
         XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: noSettings), [])
     }
 
+    /// The settings GORN 2 ships with, as in its game folder.
+    private let gorn2Shipped = Data((
+        "StereoRenderingMode: 1\r\n"
+        + "InitializationType: 1\r\n"
+        + "EditorAppKey: application.generated.unity.gorn2.exe\r\n"
+        + "ActionManifestFileRelativeFilePath: StreamingAssets\\SteamVR\\actions.json\r\n"
+        + "MirrorView: 2\r\n").utf8)
+
+    func testGORN2InASubfolderGetsSeparateEyePasses() throws {
+        // A folder added from a download keeps the game one level down.
+        let root = try temporaryDirectory()
+        let game = root.appendingPathComponent("game", isDirectory: true)
+        try writeUnityGame("GORN2", into: game, settings: gorn2Shipped)
+        let settings = game.appendingPathComponent("GORN2_Data/StreamingAssets/SteamVR/OpenVRSettings.asset")
+
+        XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root), [.gorn2SeparateEyePasses])
+        let expected = String(decoding: gorn2Shipped, as: UTF8.self)
+            .replacingOccurrences(of: "StereoRenderingMode: 1", with: "StereoRenderingMode: 0")
+        XCTAssertEqual(try Data(contentsOf: settings), Data(expected.utf8))
+        XCTAssertEqual(try Data(contentsOf: settings.appendingPathExtension("basalt-original")), gorn2Shipped)
+        XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root), [],
+                       "an applied fix is not applied again")
+    }
+
+    func testGORN2AtTheGameFolderRootGetsSeparateEyePasses() throws {
+        let root = try temporaryDirectory()
+        try writeUnityGame("GORN2", into: root, settings: gorn2Shipped)
+
+        XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root), [.gorn2SeparateEyePasses])
+        XCTAssertTrue(try String(contentsOf: root.appendingPathComponent(
+            "GORN2_Data/StreamingAssets/SteamVR/OpenVRSettings.asset"), encoding: .utf8)
+            .hasPrefix("StereoRenderingMode: 0\r\n"))
+    }
+
+    func testTheGameIsLookedForOnlyTwoLevelsDownAndNotThroughLinks() throws {
+        let root = try temporaryDirectory()
+        let deep = root.appendingPathComponent("a/b/c", isDirectory: true)
+        try writeUnityGame("GORN2", into: deep, settings: gorn2Shipped)
+        XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root), [],
+                       "three levels down is too deep")
+
+        let elsewhere = try temporaryDirectory()
+        try writeUnityGame("GORN2", into: elsewhere, settings: gorn2Shipped)
+        try FileManager.default.createSymbolicLink(
+            at: root.appendingPathComponent("linked"), withDestinationURL: elsewhere)
+        XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root), [],
+                       "a linked folder is not followed")
+        XCTAssertEqual(try Data(contentsOf: elsewhere.appendingPathComponent(
+            "GORN2_Data/StreamingAssets/SteamVR/OpenVRSettings.asset")), gorn2Shipped)
+
+        let folderNamedLikeTheGame = try temporaryDirectory()
+        try writeUnityGame("GORN2", into: folderNamedLikeTheGame, settings: gorn2Shipped)
+        let executable = folderNamedLikeTheGame.appendingPathComponent("GORN2.exe")
+        try FileManager.default.removeItem(at: executable)
+        try FileManager.default.createDirectory(at: executable, withIntermediateDirectories: false)
+        XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: folderNamedLikeTheGame), [],
+                       "the game's executable must be a file")
+    }
+
+    func testALinkedDataFolderIsRefused() throws {
+        let root = try temporaryDirectory()
+        let elsewhere = try temporaryDirectory()
+        try writeUnityGame("GORN2", into: elsewhere, settings: gorn2Shipped)
+        try Data("MZ".utf8).write(to: root.appendingPathComponent("GORN2.exe"))
+        try FileManager.default.createSymbolicLink(
+            at: root.appendingPathComponent("GORN2_Data"),
+            withDestinationURL: elsewhere.appendingPathComponent("GORN2_Data"))
+
+        XCTAssertThrowsError(try GameCompatibilityFix.apply(inGameRoot: root))
+        let settings = elsewhere.appendingPathComponent("GORN2_Data/StreamingAssets/SteamVR/OpenVRSettings.asset")
+        XCTAssertEqual(try Data(contentsOf: settings), gorn2Shipped)
+        XCTAssertFalse(FileManager.default.fileExists(
+            atPath: settings.appendingPathExtension("basalt-original").path))
+    }
+
+    func testALinkedBackupIsRefused() throws {
+        let root = try temporaryDirectory()
+        try writeUnityGame("GORN2", into: root, settings: gorn2Shipped)
+        let settings = root.appendingPathComponent("GORN2_Data/StreamingAssets/SteamVR/OpenVRSettings.asset")
+        let elsewhere = try temporaryDirectory().appendingPathComponent("kept")
+        try Data("kept".utf8).write(to: elsewhere)
+        try FileManager.default.createSymbolicLink(
+            at: settings.appendingPathExtension("basalt-original"), withDestinationURL: elsewhere)
+
+        XCTAssertThrowsError(try GameCompatibilityFix.apply(inGameRoot: root))
+        XCTAssertEqual(try Data(contentsOf: settings), gorn2Shipped)
+        XCTAssertEqual(try Data(contentsOf: elsewhere), Data("kept".utf8))
+    }
+
+    func testTheLaunchedExecutableDecidesWhichCopyIsFixed() throws {
+        let root = try temporaryDirectory()
+        let deep = root.appendingPathComponent("a/b/c", isDirectory: true)
+        try writeUnityGame("GORN2", into: deep, settings: gorn2Shipped)
+        let spare = root.appendingPathComponent("spare", isDirectory: true)
+        try writeUnityGame("GORN2", into: spare, settings: gorn2Shipped)
+        let deepSettings = deep.appendingPathComponent("GORN2_Data/StreamingAssets/SteamVR/OpenVRSettings.asset")
+        let spareSettings = spare.appendingPathComponent("GORN2_Data/StreamingAssets/SteamVR/OpenVRSettings.asset")
+
+        XCTAssertEqual(try GameCompatibilityFix.apply(
+            inGameRoot: root, executable: deep.appendingPathComponent("GORN2.exe")),
+            [.gorn2SeparateEyePasses], "the launched game is found at any depth")
+        XCTAssertTrue(try String(contentsOf: deepSettings, encoding: .utf8).hasPrefix("StereoRenderingMode: 0"))
+        XCTAssertEqual(try Data(contentsOf: spareSettings), gorn2Shipped, "a copy that is not launched stays")
+
+        let other = root.appendingPathComponent("Launcher.exe")
+        try Data("MZ".utf8).write(to: other)
+        XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root, executable: other), [],
+                       "another launched program means another game")
+        XCTAssertEqual(try Data(contentsOf: spareSettings), gorn2Shipped)
+    }
+
+    func testOnlyTheFirstCopyIsFixedWhenTheLaunchedProgramIsUnknown() throws {
+        let root = try temporaryDirectory()
+        for folder in ["b", "a"] {
+            try writeUnityGame("GORN2", into: root.appendingPathComponent(folder), settings: gorn2Shipped)
+        }
+        XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root), [.gorn2SeparateEyePasses])
+        let settings = { (folder: String) in
+            root.appendingPathComponent("\(folder)/GORN2_Data/StreamingAssets/SteamVR/OpenVRSettings.asset")
+        }
+        XCTAssertTrue(try String(contentsOf: settings("a"), encoding: .utf8).hasPrefix("StereoRenderingMode: 0"))
+        XCTAssertEqual(try Data(contentsOf: settings("b")), gorn2Shipped)
+    }
+
+    func testEachGameNamesItselfInTheSessionLog() {
+        XCTAssertEqual(GameCompatibilityFix.vtolVRSeparateEyePasses.gameName, "VTOL VR")
+        XCTAssertEqual(GameCompatibilityFix.gorn2SeparateEyePasses.gameName, "GORN 2")
+    }
+
     func testALinkedSettingsFileIsRefused() throws {
         let root = try vtolFolder(settings: shipped)
         let settings = settingsURL(in: root)
@@ -112,6 +241,23 @@ final class GameCompatibilityFixTests: XCTestCase {
         XCTAssertEqual(try manager.openVRTargets(profileName: "vtol"), [],
                        "the shared folder lookup still serves OpenVR support")
         XCTAssertThrowsError(try manager.openVRTargets(profileName: "no-folder"))
+
+        // A folder added by hand: the game one level below the copied folder.
+        let gorn = prefix.appendingPathComponent("drive_c/Games/GORN 2/game", isDirectory: true)
+        try writeUnityGame("GORN2", into: gorn, settings: gorn2Shipped)
+        try manager.saveProfile(LaunchProfile(
+            name: "gorn-crash-handler", bottleName: "Test", source: .direct,
+            executable: #"C:\Games\GORN 2\game\UnityCrashHandler64.exe"#, gameRoot: #"C:\Games\GORN 2"#))
+        XCTAssertEqual(try manager.applyGameCompatibilityFixes(profileName: "gorn-crash-handler"), [],
+                       "a profile that starts another program does not touch the game")
+        try manager.saveProfile(LaunchProfile(
+            name: "gorn", bottleName: "Test", source: .direct,
+            executable: #"C:\Games\GORN 2\game\GORN2.exe"#, gameRoot: #"C:\Games\GORN 2"#))
+        XCTAssertEqual(try manager.applyGameCompatibilityFixes(profileName: "gorn"),
+                       [.gorn2SeparateEyePasses])
+        XCTAssertTrue(try String(contentsOf: gorn.appendingPathComponent(
+            "GORN2_Data/StreamingAssets/SteamVR/OpenVRSettings.asset"), encoding: .utf8)
+            .hasPrefix("StereoRenderingMode: 0\r\n"))
     }
 
     // MARK: - Fixtures
@@ -127,10 +273,16 @@ final class GameCompatibilityFixTests: XCTestCase {
     }
 
     private func writeVTOL(into root: URL, settings: Data) throws {
-        let file = settingsURL(in: root)
+        try writeUnityGame("VTOLVR", into: root, settings: settings)
+    }
+
+    /// A Unity player as Valve's OpenVR plugin expects it: `<name>.exe` and
+    /// `<name>_Data/StreamingAssets/SteamVR/OpenVRSettings.asset`.
+    private func writeUnityGame(_ name: String, into root: URL, settings: Data) throws {
+        let file = root.appendingPathComponent("\(name)_Data/StreamingAssets/SteamVR/OpenVRSettings.asset")
         try FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data("MZ".utf8).write(to: root.appendingPathComponent("VTOLVR.exe"))
+        try Data("MZ".utf8).write(to: root.appendingPathComponent("\(name).exe"))
         try settings.write(to: file)
     }
 

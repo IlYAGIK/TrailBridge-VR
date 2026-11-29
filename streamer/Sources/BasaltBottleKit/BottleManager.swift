@@ -1356,15 +1356,7 @@ public final class BottleManager: @unchecked Sendable {
         let bottle = try loadBottle(profile.bottleName)
         guard let gameRoot = profile.gameRoot else { return nil }
         let prefix = URL(fileURLWithPath: bottle.prefixPath).standardizedFileURL
-        let normalized = gameRoot.replacingOccurrences(of: "\\", with: "/")
-        let root: URL
-        if normalized.lowercased().hasPrefix("c:/") {
-            root = prefix.appendingPathComponent("drive_c")
-                .appendingPathComponent(String(normalized.dropFirst(3))).standardizedFileURL
-        } else {
-            root = URL(fileURLWithPath: Self.currentHostPath(
-                normalized, bottleName: bottle.name, prefix: prefix)).standardizedFileURL
-        }
+        let root = Self.hostPath(forProfilePath: gameRoot, bottle: bottle)
         try validateOpenVRLocation(root, prefix: prefix)
         guard fileManager.fileExists(atPath: root.path) else {
             throw BottleToolError("The profile's game folder does not exist.")
@@ -1372,12 +1364,44 @@ public final class BottleManager: @unchecked Sendable {
         return root
     }
 
+    /// A path a profile stores, `C:\…` inside the bottle or a path on this
+    /// Mac, as a file URL on this Mac.
+    static func hostPath(forProfilePath stored: String, bottle: ManagedBottle) -> URL {
+        let prefix = URL(fileURLWithPath: bottle.prefixPath).standardizedFileURL
+        let normalized = stored.replacingOccurrences(of: "\\", with: "/")
+        if normalized.lowercased().hasPrefix("c:/") {
+            return prefix.appendingPathComponent("drive_c")
+                .appendingPathComponent(String(normalized.dropFirst(3))).standardizedFileURL
+        }
+        return URL(fileURLWithPath: Self.currentHostPath(
+            normalized, bottleName: bottle.name, prefix: prefix)).standardizedFileURL
+    }
+
+    /// The program a launch of this profile starts, as far as it can be told
+    /// before the launch: the profile's executable, or for a `steam.exe
+    /// -applaunch` profile the game's own executable as the launch resolves it.
+    private func launchedExecutable(profileName: String, gameRoot: URL) -> URL? {
+        guard let profile = try? loadProfile(profileName),
+              let bottle = try? loadBottle(profile.bottleName) else { return nil }
+        if profile.source == .steam,
+           let appLaunchIndex = profile.arguments.firstIndex(of: "-applaunch"),
+           profile.arguments.indices.contains(appLaunchIndex + 1) {
+            return try? SteamDirectLaunch.resolve(
+                appID: profile.arguments[appLaunchIndex + 1],
+                prefix: URL(fileURLWithPath: bottle.prefixPath, isDirectory: true),
+                gameRoot: gameRoot, fileManager: fileManager).executable
+        }
+        return Self.hostPath(forProfilePath: profile.executable, bottle: bottle)
+    }
+
     /// Call immediately before launch, after Steam has finished updating:
     /// applies the fixes the profile's game needs (see GameCompatibilityFix)
     /// and returns those that changed a file.
     public func applyGameCompatibilityFixes(profileName: String) throws -> [GameCompatibilityFix] {
         guard let root = try hostGameRoot(profileName: profileName) else { return [] }
-        return try GameCompatibilityFix.apply(inGameRoot: root, fileManager: fileManager)
+        return try GameCompatibilityFix.apply(
+            inGameRoot: root, executable: launchedExecutable(profileName: profileName, gameRoot: root),
+            fileManager: fileManager)
     }
 
     private func validateOpenVRLocation(_ location: URL, prefix: URL) throws {
