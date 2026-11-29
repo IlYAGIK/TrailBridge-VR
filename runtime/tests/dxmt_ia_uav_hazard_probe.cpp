@@ -1,9 +1,13 @@
 // Draws a triangle from a vertex buffer and an index buffer that are also
 // bound as output-merger UAVs, as GORN 2 does with one mesh in its fights.
 // Direct3D 11 keeps both input bindings; the Basalt DXMT fork (patch 0015)
-// does too. The draw runs twice: with the UAVs bound after the input buffers,
-// and with the input buffers bound after the UAVs. Each time the render target
-// must show the triangle.
+// does too. The pixel shader also writes both buffers, past the bytes the
+// draws read, so every draw reads in the vertex stage a buffer that the
+// fragment stage writes: a barrier a Metal render pass cannot express, which
+// DXMT reports once (patch 0016). Each pass draws twice, with the UAVs bound
+// after the input buffers and with the input buffers bound after the UAVs.
+// Each time the render target must show the triangle, and the shader's writes
+// must land.
 #include <windows.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
@@ -14,7 +18,13 @@ namespace {
 
 const char kShaders[] = R"(
 float4 vs_main(float4 p : POSITION) : SV_Position { return p; }
-float4 ps_main() : SV_Target { return float4(0, 1, 0, 1); }
+RWBuffer<uint> vertexWrites : register(u1);
+RWBuffer<uint> indexWrites : register(u2);
+float4 ps_main() : SV_Target {
+  vertexWrites[12] = 1;
+  indexWrites[3] = 1;
+  return float4(0, 1, 0, 1);
+}
 )";
 
 const UINT kSize = 16;
@@ -44,12 +54,13 @@ ID3D11Buffer *rawBuffer(ID3D11Device *device, UINT bind, const void *data, UINT 
     return SUCCEEDED(device->CreateBuffer(&desc, &initial, &buffer)) ? buffer : nullptr;
 }
 
-ID3D11UnorderedAccessView *rawView(ID3D11Device *device, ID3D11Buffer *buffer, UINT size) {
+/// A typed view, so the pixel shader can write the buffer with Wine's HLSL
+/// compiler, which has no RWByteAddressBuffer stores.
+ID3D11UnorderedAccessView *writeView(ID3D11Device *device, ID3D11Buffer *buffer, UINT size) {
     D3D11_UNORDERED_ACCESS_VIEW_DESC desc{};
-    desc.Format = DXGI_FORMAT_R32_TYPELESS;
+    desc.Format = DXGI_FORMAT_R32_UINT;
     desc.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
     desc.Buffer.NumElements = size / 4;
-    desc.Buffer.Flags = D3D11_BUFFER_UAV_FLAG_RAW;
     ID3D11UnorderedAccessView *view = nullptr;
     return SUCCEEDED(device->CreateUnorderedAccessView(buffer, &desc, &view)) ? view : nullptr;
 }
@@ -78,14 +89,15 @@ int main() {
     device->CreatePixelShader(psCode->GetBufferPointer(), psCode->GetBufferSize(), nullptr, &ps);
     device->CreateInputLayout(&element, 1, vsCode->GetBufferPointer(), vsCode->GetBufferSize(), &layout);
 
-    // A triangle that covers the whole target.
-    const float vertices[] = {-1, -1, 0.5f, 1, -1, 3, 0.5f, 1, 3, -1, 0.5f, 1};
-    const uint32_t indices[] = {0, 1, 2};
+    // A triangle that covers the whole target; the last 16 bytes of the
+    // vertex buffer and the last index are only written by the pixel shader.
+    const float vertices[] = {-1, -1, 0.5f, 1, -1, 3, 0.5f, 1, 3, -1, 0.5f, 1, 0, 0, 0, 0};
+    const uint32_t indices[] = {0, 1, 2, 0};
     ID3D11Buffer *vertexBuffer = rawBuffer(device, D3D11_BIND_VERTEX_BUFFER, vertices, sizeof(vertices));
     ID3D11Buffer *indexBuffer = rawBuffer(device, D3D11_BIND_INDEX_BUFFER, indices, sizeof(indices));
     ID3D11UnorderedAccessView *uavs[2] = {
-        vertexBuffer ? rawView(device, vertexBuffer, sizeof(vertices)) : nullptr,
-        indexBuffer ? rawView(device, indexBuffer, sizeof(indices)) : nullptr,
+        vertexBuffer ? writeView(device, vertexBuffer, sizeof(vertices)) : nullptr,
+        indexBuffer ? writeView(device, indexBuffer, sizeof(indices)) : nullptr,
     };
 
     D3D11_TEXTURE2D_DESC desc{};
@@ -141,6 +153,7 @@ int main() {
             bindInputs();
         }
         context->DrawIndexed(3, 0, 0);
+        context->DrawIndexed(3, 0, 0);
         context->CopyResource(staging, target);
         D3D11_MAPPED_SUBRESOURCE mapped{};
         if (FAILED(context->Map(staging, 0, D3D11_MAP_READ, 0, &mapped))) {
@@ -156,6 +169,31 @@ int main() {
             std::fprintf(stderr, "FAIL: the draw was dropped with %s\n", orders[order]);
             return 1;
         }
+    }
+    // The shader's writes landed in the index buffer, past the indices.
+    D3D11_BUFFER_DESC copyDesc{};
+    copyDesc.ByteWidth = sizeof(indices);
+    copyDesc.Usage = D3D11_USAGE_STAGING;
+    copyDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ID3D11Buffer *indexCopy = nullptr;
+    D3D11_MAPPED_SUBRESOURCE mappedIndices{};
+    if (FAILED(device->CreateBuffer(&copyDesc, nullptr, &indexCopy))) {
+        std::fprintf(stderr, "FAIL: index buffer copy\n");
+        return 1;
+    }
+    context->CopyResource(indexCopy, indexBuffer);
+    if (FAILED(context->Map(indexCopy, 0, D3D11_MAP_READ, 0, &mappedIndices))) {
+        std::fprintf(stderr, "FAIL: map the index buffer copy\n");
+        return 1;
+    }
+    const uint32_t *written = static_cast<const uint32_t *>(mappedIndices.pData);
+    bool kept = written[0] == 0 && written[1] == 1 && written[2] == 2;
+    uint32_t mark = written[3];
+    context->Unmap(indexCopy, 0);
+    std::printf("value the pixel shader wrote past the indices: %u\n", mark);
+    if (!kept || mark != 1) {
+        std::fprintf(stderr, "FAIL: the pixel shader's UAV writes did not land past the indices\n");
+        return 1;
     }
     std::printf("PASS: vertex and index buffers stay bound beside output-merger UAVs\n");
     return 0;

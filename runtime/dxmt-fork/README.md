@@ -107,6 +107,12 @@ decision in `docs/DXMT-INTEROP.md`). These patches are MIT like the rest of Basa
   such a buffer was skipped. GORN 2's draw census showed all draws of one mesh skipped this way
   while enemies were on screen, and its enemies' bodies were invisible. Only a stream-output
   target still keeps a buffer out of the input assembler.
+- `patches/0016-keep-render-pass-barriers-beside-an-omitted-one.patch` — a Metal render pass
+  cannot order vertex work after fragment work. When a draw reads in the vertex stage a buffer
+  that the fragment stage writes, as with GORN 2's mesh buffers once they stay bound (0015),
+  DXMT warned on every such draw and also dropped the barriers a render pass can express, such
+  as the tile barrier that orders UAV writes between draws. It now warns once per process and
+  keeps those barriers.
 
 ## Building
 

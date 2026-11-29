@@ -345,8 +345,27 @@ if [[ -f ${fork_install}/x86_64-windows/d3d11.dll && -f ${fork_install}/x86_64-u
 
     # Vertex and index buffers also bound as output-merger UAVs stay bound
     # (patch 0015), in both orders, as GORN 2 needs for one mesh in its fights.
+    # The probe's pixel shader also writes those buffers, so each of its draws
+    # needs a fragment-to-vertex barrier that a render pass cannot express:
+    # DXMT reports it once, not on every such draw (patch 0016).
+    hazard_log_dir=${probe_dir}/ia-uav-log.$$
+    hazard_log=${hazard_log_dir}/dxmt_ia_uav_hazard_probe_d3d11.log
+    rm -rf "${hazard_log_dir}"
+    mkdir -p "${hazard_log_dir}"
     WINEPREFIX=${wine_prefix} WINEARCH=win64 WINEDEBUG=-all MVK_CONFIG_LOG_LEVEL=0 \
+    DXMT_LOG_PATH="Z:${hazard_log_dir}/" \
         "${wine_root}/bin/wine" ./dxmt_ia_uav_hazard_probe.exe
+    if [[ ! -f ${hazard_log} ]]; then
+        print -u2 "FAIL: DXMT wrote no log at ${hazard_log}"
+        exit 1
+    fi
+    omitted=$(grep -c 'A fragment-vertex barrier is omitted' "${hazard_log}" || true)
+    if (( omitted != 1 )); then
+        print -u2 "FAIL: the omitted fragment-vertex barrier was reported ${omitted} times, not once"
+        exit 1
+    fi
+    rm -rf "${hazard_log_dir}"
+    print "PASS: an omitted fragment-vertex barrier is reported once, not on every draw"
 
     # Cross-process zero-copy pixel proof (docs/DXMT-INTEROP.md acceptance
     # test 2): a Wine process renders a known pattern into a gated texture
