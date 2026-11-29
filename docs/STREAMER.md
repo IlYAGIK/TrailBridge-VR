@@ -185,6 +185,13 @@ The stream is your screen, so the streamer is conservative by default:
   controller velocity, authoritative per-frame controller-presence masks, button deltas, active
   interaction profiles, calibrated views, and reverse haptics are bridged into the OpenXR runtime.
   A missing-hand mask clears pose and velocity immediately; a newer motion sample recovers them.
+  A headset counts as gone when tracking stops for five seconds over USB, or when it sends
+  nothing at all for five seconds over Wi-Fi; the streamer then waits for it to announce itself
+  again. ALVR announces a headset only while it is not streaming, so a beacon from the connected
+  headset whose stream has been silent for three seconds means ALVR on it has started over: the stale
+  connection is closed and the headset connected again without waiting for that connection to
+  time out. While the headset still streams,
+  a beacon with its address is ignored, because anyone on the network can send one.
 - `--wired` talks only to localhost ports forwarded to one authorized physical USB device by
   ADB. It does not expose the screen on the LAN and removes those forwards during clean shutdown.
 - The runtime control socket is loopback-only and authenticated by a per-session token written to

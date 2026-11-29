@@ -289,7 +289,7 @@ final class AlvrVideoStreamTests: XCTestCase {
         }
         // Before the first tracking packet, readiness owns the timeout.
         sender.checkTrackingLiveness(at: DispatchTime.now().uptimeNanoseconds
-            + AlvrVideoStreamSender.tcpTrackingTimeoutNanoseconds)
+            + AlvrVideoStreamSender.trackingTimeoutNanoseconds)
         sender.start()
         sender.send(annexB: Data([0, 0, 0, 1, 0x65]),
                     timestampNanoseconds: 1, isIDR: true)
@@ -328,10 +328,10 @@ final class AlvrVideoStreamTests: XCTestCase {
         wait(for: [reportReceived], timeout: 1)
 
         sender.checkTrackingLiveness(at: DispatchTime.now().uptimeNanoseconds
-            + AlvrVideoStreamSender.tcpTrackingTimeoutNanoseconds)
+            + AlvrVideoStreamSender.trackingTimeoutNanoseconds)
         wait(for: [stalled], timeout: 1)
         sender.checkTrackingLiveness(at: DispatchTime.now().uptimeNanoseconds
-            + AlvrVideoStreamSender.tcpTrackingTimeoutNanoseconds)
+            + AlvrVideoStreamSender.trackingTimeoutNanoseconds)
         XCTAssertFalse(sender.send(annexB: Data([0, 0, 0, 1, 0x41]),
                                    timestampNanoseconds: 2, isIDR: false))
     }
@@ -571,10 +571,19 @@ final class AlvrVideoStreamTests: XCTestCase {
         XCTAssertNil(sender.timestampForVideoFrame())
 
         // Handlers are installed; the queued datagram is read on start.
-        let stillSending = expectation(description: "UDP ignores USB tracking deadline")
-        sender.onError = { error in XCTFail("UDP watchdog changed behavior: \(error)") }
+        let stillSending = expectation(description: "frames go out while tracking is fresh")
+        let stalled = expectation(description: "a Wi-Fi headset that stops tracking is let go")
+        stalled.assertForOverFulfill = true
+        let errors = CallCounter()
+        sender.onError = { error in
+            XCTAssertTrue(error.localizedDescription.contains("Wi-Fi uplink stalled"))
+            errors.increment()
+            stalled.fulfill()
+        }
         sender.onFrameSent = { _ in stillSending.fulfill() }
+        XCTAssertNil(sender.uplinkSilenceNanoseconds(at: DispatchTime.now().uptimeNanoseconds))
         sender.start()
+        XCTAssertTrue(sender.isTrackingWatchdogArmed)
         let deadline = Date().addingTimeInterval(1)
         var videoTimestamp: UInt64?
         while videoTimestamp == nil, Date() < deadline {
@@ -582,11 +591,60 @@ final class AlvrVideoStreamTests: XCTestCase {
             usleep(1_000)
         }
         XCTAssertEqual(videoTimestamp, 3_000_000_000)
-        sender.checkTrackingLiveness(at: DispatchTime.now().uptimeNanoseconds
-            + AlvrVideoStreamSender.tcpTrackingTimeoutNanoseconds)
+        let silence = sender.uplinkSilenceNanoseconds(at: DispatchTime.now().uptimeNanoseconds)
+        XCTAssertNotNil(silence)
+        XCTAssertLessThan(silence ?? .max, AlvrVideoStreamSender.trackingTimeoutNanoseconds)
+        sender.checkTrackingLiveness(at: DispatchTime.now().uptimeNanoseconds)
         XCTAssertTrue(sender.send(annexB: Data([0, 0, 0, 1, 0x41]),
                                    timestampNanoseconds: 3_000_000_000, isIDR: false))
         wait(for: [stillSending], timeout: 1)
+
+        // Statistics alone keep a Wi-Fi headset: only the whole uplink going
+        // quiet ends the stream, not tracking alone.
+        usleep(200_000)
+        var statisticsPayload = Data()
+        for value: UInt32 in [1, 14_000_000, 5_000_000, 2_000_000,
+                              3_000_000, 6_000_000, 40_000_000] {
+            statisticsPayload.append(Self.duration(seconds: 0, nanoseconds: value))
+        }
+        let statistics = Self.uplinkDatagram(streamID: 4, payload: statisticsPayload)
+        _ = statistics.withUnsafeBytes { bytes in
+            withUnsafePointer(to: &senderAddress) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    sendto(receiver, bytes.baseAddress, statistics.count, 0, $0, senderAddressSize)
+                }
+            }
+        }
+        var statisticsArrival: UInt64?
+        let statisticsDeadline = Date().addingTimeInterval(1)
+        while statisticsArrival == nil, Date() < statisticsDeadline {
+            let now = DispatchTime.now().uptimeNanoseconds
+            if let silence = sender.uplinkSilenceNanoseconds(at: now), silence < 100_000_000 {
+                statisticsArrival = now - silence
+            } else {
+                usleep(1_000)
+            }
+        }
+        let arrival = try XCTUnwrap(statisticsArrival)
+        sender.checkTrackingLiveness(at: arrival + AlvrVideoStreamSender.trackingTimeoutNanoseconds - 1_000_000)
+        XCTAssertEqual(errors.count, 0, "tracking alone went quiet; statistics still arrive")
+
+        // Five seconds without any uplink end the stream, once.
+        sender.checkTrackingLiveness(at: DispatchTime.now().uptimeNanoseconds
+            + AlvrVideoStreamSender.trackingTimeoutNanoseconds)
+        wait(for: [stalled], timeout: 1)
+        sender.checkTrackingLiveness(at: DispatchTime.now().uptimeNanoseconds
+            + AlvrVideoStreamSender.trackingTimeoutNanoseconds)
+        XCTAssertFalse(sender.send(annexB: Data([0, 0, 0, 1, 0x41]),
+                                    timestampNanoseconds: 3_000_000_001, isIDR: false))
+        XCTAssertEqual(errors.count, 1)
+    }
+
+    private final class CallCounter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = 0
+        var count: Int { lock.lock(); defer { lock.unlock() }; return value }
+        func increment() { lock.lock(); value += 1; lock.unlock() }
     }
 
     private func readExactly(_ count: Int, from socket: Int32) throws -> Data {

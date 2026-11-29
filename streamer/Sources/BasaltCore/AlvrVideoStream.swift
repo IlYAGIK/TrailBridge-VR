@@ -317,7 +317,9 @@ public final class AlvrVideoStreamSender: @unchecked Sendable {
     static let udpSendBufferBytes: Int32 = 64 * 1_024
     static let tcpSendBufferBytes: Int32 = 1 * 1_024 * 1_024
     static let tcpReceiveBufferBytes: Int32 = 1 * 1_024 * 1_024
-    static let tcpTrackingTimeoutNanoseconds: UInt64 = 5_000_000_000
+    /// Tracking that stops for this long after it has started means the
+    /// headset is gone, whatever its sockets say (`checkTrackingLiveness`).
+    static let trackingTimeoutNanoseconds: UInt64 = 5_000_000_000
     private let socket: Int32
     private let queue = DispatchQueue(label: "basalt.alvr.video")
     private let queueKey = DispatchSpecificKey<Void>()
@@ -339,6 +341,8 @@ public final class AlvrVideoStreamSender: @unchecked Sendable {
     private var lastCongestionRecovery = DispatchTime(uptimeNanoseconds: 0)
     private var latestTrackingTimestamp: UInt64?
     private var latestTrackingArrival = DispatchTime(uptimeNanoseconds: 0)
+    /// Any uplink packet: tracking, statistics or another kind. Nil before the first.
+    private var latestUplinkArrival: DispatchTime?
     private var trackingReadyCallback: (() -> Void)?
     private var tcpReceiveBuffer = Data()
     private var transportFailed = false
@@ -473,37 +477,76 @@ public final class AlvrVideoStreamSender: @unchecked Sendable {
         stateLock.unlock()
         guard !alreadyStarted else { return }
         readSource?.resume()
-        if transport == .tcp {
-            queue.async { [weak self] in
-                guard let self, !self.socketClosed else { return }
-                let timer = DispatchSource.makeTimerSource(queue: self.queue)
-                timer.schedule(deadline: .now() + .seconds(1), repeating: .seconds(1))
-                timer.setEventHandler { [weak self] in
-                    self?.checkTrackingLiveness(at: DispatchTime.now().uptimeNanoseconds)
-                }
-                self.trackingWatchdog = timer
-                timer.resume()
+        queue.async { [weak self] in
+            guard let self, !self.socketClosed else { return }
+            let timer = DispatchSource.makeTimerSource(queue: self.queue)
+            timer.schedule(deadline: .now() + .seconds(1), repeating: .seconds(1))
+            timer.setEventHandler { [weak self] in
+                self?.checkTrackingLiveness(at: DispatchTime.now().uptimeNanoseconds)
             }
+            self.trackingWatchdog = timer
+            timer.resume()
         }
     }
 
-    /// A local adb socket can remain open while the downstream forward is
-    /// stuck. TCP write success/keepalives alone do not prove Quest liveness.
-    /// Initial tracking still has the connection owner's ten-second timeout.
+    /// Socket health alone does not prove that the Quest is still there. Over
+    /// USB a local adb socket can remain open while the downstream forward is
+    /// stuck, so tracking that stops ends the stream. Over Wi-Fi a client that
+    /// has stopped can leave its control connection open for half a minute or
+    /// more, and until that connection ends, the beacons of a restarted ALVR
+    /// find this session still busy; there the stream ends when the whole
+    /// uplink stops (tracking, statistics and everything else), so a client
+    /// that still reports keeps its session. A headset put to sleep closes its
+    /// connection itself and never gets here. Initial tracking still has the
+    /// connection owner's ten-second timeout. Runs on the sender's queue; a
+    /// call from elsewhere returns once the check has run.
     func checkTrackingLiveness(at now: UInt64) {
-        queue.async { [weak self] in
-            guard let self, self.transport == .tcp else { return }
-            self.stateLock.lock()
-            let arrival = self.latestTrackingArrival.uptimeNanoseconds
-            let expired = !self.transportFailed && self.latestTrackingTimestamp != nil
-                && now >= arrival && now - arrival >= Self.tcpTrackingTimeoutNanoseconds
-            self.stateLock.unlock()
+        let check = { [self] in
+            stateLock.lock()
+            let arrival = transport == .udp
+                ? (latestUplinkArrival ?? latestTrackingArrival).uptimeNanoseconds
+                : latestTrackingArrival.uptimeNanoseconds
+            let expired = !transportFailed && latestTrackingTimestamp != nil
+                && now >= arrival && now - arrival >= Self.trackingTimeoutNanoseconds
+            if expired, transport == .udp {
+                // Nothing more goes out; the owner closes the session.
+                transportFailed = true
+            }
+            stateLock.unlock()
             guard expired else { return }
-            self.failTCPTransport()
-            self.onError?(BasaltError(String(format:
-                "ALVR USB tracking stalled for %.1f s; reconnecting the forwarded stream",
-                Double(now - arrival) / 1_000_000_000)))
+            let seconds = Double(now - arrival) / 1_000_000_000
+            switch transport {
+            case .tcp:
+                failTCPTransport()
+                onError?(BasaltError(String(format:
+                    "ALVR USB tracking stalled for %.1f s; reconnecting the forwarded stream",
+                    seconds)))
+            case .udp:
+                trackingWatchdog?.cancel()
+                onError?(BasaltError(String(format:
+                    "ALVR Wi-Fi uplink stalled for %.1f s; the headset stopped responding",
+                    seconds)))
+            }
         }
+        if DispatchQueue.getSpecific(key: queueKey) != nil {
+            check()
+        } else {
+            queue.sync(execute: check)
+        }
+    }
+
+    /// How long the headset has sent nothing on the stream socket; nil before
+    /// its first packet.
+    public func uplinkSilenceNanoseconds(at now: UInt64) -> UInt64? {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard let arrival = latestUplinkArrival?.uptimeNanoseconds else { return nil }
+        return now >= arrival ? now - arrival : 0
+    }
+
+    /// Whether `start()` has armed the liveness timer; for tests.
+    var isTrackingWatchdogArmed: Bool {
+        queue.sync { trackingWatchdog != nil }
     }
 
     @discardableResult
@@ -728,6 +771,9 @@ public final class AlvrVideoStreamSender: @unchecked Sendable {
 
     private func handleUplink(_ data: Data) {
         guard let packet = try? AlvrUplinkPacketDecoder.decode(data) else { return }
+        stateLock.lock()
+        latestUplinkArrival = .now()
+        stateLock.unlock()
         switch packet {
         case .tracking(let timestamp, let headPose, let leftController,
                        let rightController, let controllerMask):

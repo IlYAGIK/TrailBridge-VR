@@ -2,7 +2,18 @@ import XCTest
 @testable import BasaltCore
 
 final class HeadsetReconnectControllerTests: XCTestCase {
+    private final class SilenceBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var current: UInt64? = 0
+        var value: UInt64? { lock.lock(); defer { lock.unlock() }; return current }
+        func set(_ value: UInt64?) { lock.lock(); current = value; lock.unlock() }
+    }
+
     private actor Fixture {
+        /// The connected headset's stream silence; it streams unless a test says otherwise.
+        nonisolated let silence = SilenceBox()
+        /// Like the app's connections, closing one reports its disconnect.
+        var closeReportsDisconnect = false
         var attempts = 0
         var preparations = 0
         var preparationFailures = 0
@@ -26,6 +37,7 @@ final class HeadsetReconnectControllerTests: XCTestCase {
         func drop() { disconnect?() }
         func closed() { closes += 1 }
         func hold() { holdConnection = true }
+        func reportDisconnectOnClose() { closeReportsDisconnect = true }
         func release() { connectGate?.resume(); connectGate = nil }
         func connect(_ endpoint: HeadsetReconnectController.Endpoint, rate: Float,
                      reconnect: Bool, disconnect: @escaping @Sendable () -> Void) async throws
@@ -38,7 +50,11 @@ final class HeadsetReconnectControllerTests: XCTestCase {
             }
             self.disconnect = disconnect
             if holdConnection { await withCheckedContinuation { connectGate = $0 } }
-            return .init(refreshRate: 90) { Task { await self.closed() } }
+            let reportsDisconnect = closeReportsDisconnect, silence = self.silence
+            return .init(refreshRate: 90, close: {
+                if reportsDisconnect { disconnect() }
+                Task { await self.closed() }
+            }, uplinkSilence: { silence.value })
         }
         func backoff(block: Bool) async throws {
             sleeps += 1
@@ -215,6 +231,87 @@ final class HeadsetReconnectControllerTests: XCTestCase {
             let state = await controller.state
             return attempts == 3 && state == .connected
         }
+        await controller.shutdown()
+    }
+
+    private final class ManualClock: @unchecked Sendable {
+        private let lock = NSLock()
+        private var current: UInt64 = 1_000_000_000
+        var value: UInt64 { lock.lock(); defer { lock.unlock() }; return current }
+        func advance(by nanoseconds: UInt64) { lock.lock(); current += nanoseconds; lock.unlock() }
+    }
+
+    func testWirelessReconnectsAtOnceWhenTheConnectedHeadsetAnnouncesItselfAgain() async throws {
+        let fixture = Fixture(), clock = ManualClock(), lines = Lines()
+        await fixture.reportDisconnectOnClose()
+        let headset = HeadsetReconnectController.Endpoint(host: "192.0.2.1")
+        let controller = HeadsetReconnectController(wired: false, refreshRate: 72, connect: {
+            try await fixture.connect($0, rate: $1, reconnect: $2, disconnect: $3)
+        }, sleep: {}, log: { lines.append($0) }, now: { clock.value })
+        await controller.offer(headset)
+        try await eventually { await controller.state == .connected }
+        let staleDisconnect = await fixture.disconnect
+
+        // While the headset streams, a beacon with its address is ignored:
+        // anyone on the network could send one.
+        fixture.silence.set(HeadsetReconnectController.restartSilenceNanoseconds - 1)
+        await controller.offer(headset)
+        // Another headset never displaces the connected one. Ignored beacons
+        // are reported at most every thirty seconds.
+        await controller.offer(.init(host: "192.0.2.2"))
+        clock.advance(by: HeadsetReconnectController.ignoredBeaconLogIntervalNanoseconds)
+        await controller.offer(.init(host: "192.0.2.2"))
+        try await Task.sleep(nanoseconds: 50_000_000)
+        var attempts = await fixture.attempts
+        XCTAssertEqual(attempts, 1)
+        let closesWhileStreaming = await fixture.closes
+        XCTAssertEqual(closesWhileStreaming, 0)
+
+        // Its stream silent, the connected headset announcing itself has
+        // started over: the stale connection is closed, reporting its end as
+        // the app's connections do, and the headset is connected again at once.
+        fixture.silence.set(HeadsetReconnectController.restartSilenceNanoseconds)
+        await controller.offer(headset)
+        try await eventually {
+            let attempts = await fixture.attempts
+            let state = await controller.state
+            return attempts == 2 && state == .connected
+        }
+        try await eventually { await fixture.closes == 1 }
+
+        // The stale connection reporting its end again changes nothing.
+        staleDisconnect?()
+        try await Task.sleep(nanoseconds: 50_000_000)
+        attempts = await fixture.attempts
+        XCTAssertEqual(attempts, 2)
+        let state = await controller.state
+        XCTAssertEqual(state, .connected)
+        XCTAssertEqual(lines.snapshot, [
+            "A beacon named the connected headset while it is streaming; ignored",
+            "Another headset announced itself; staying with the connected one",
+            "The connected headset announced itself again; its connection here is stale",
+            "Headset disconnected; waiting for it to reconnect…",
+            "Headset reconnected",
+        ])
+        await controller.shutdown()
+    }
+
+    func testWiredSessionsIgnoreBeacons() async throws {
+        let fixture = Fixture()
+        fixture.silence.set(HeadsetReconnectController.restartSilenceNanoseconds)
+        let controller = HeadsetReconnectController(wired: true, refreshRate: 72, connect: {
+            try await fixture.connect($0, rate: $1, reconnect: $2, disconnect: $3)
+        }, sleep: {}, log: { _ in })
+        try await controller.connectInitially(.init(host: "127.0.0.1"))
+        await controller.offer(.init(host: "127.0.0.1"))
+        // A wrongly accepted beacon would start an attempt on a worker task.
+        try await Task.sleep(nanoseconds: 50_000_000)
+        let attempts = await fixture.attempts
+        XCTAssertEqual(attempts, 1)
+        let closes = await fixture.closes
+        XCTAssertEqual(closes, 0)
+        let state = await controller.state
+        XCTAssertEqual(state, .connected)
         await controller.shutdown()
     }
 }

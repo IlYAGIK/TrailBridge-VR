@@ -13,6 +13,10 @@ All notable changes to TrailBridge VR are documented here.
   shader can choose the viewport and render-target slice. Unreal Engine 5's instanced stereo needs
   that; without it such games closed at start with "Unable to use Instanced Stereo Rendering". Unity
   games, and games that reach OpenXR through OpenComposite, keep the multipass path.
+- Over Wi-Fi, a headset that sends nothing for five seconds now counts as gone, and the session
+  waits for it to connect again; before, that waited until its connection timed out, half a minute
+  or more. When ALVR on the connected headset is restarted, the session connects to it again within
+  seconds; before, its announcements were ignored while the old connection lasted.
 - Saved session logs, metrics and diagnostic reports, and the logs of Wine commands, are named
   TrailBridgeVR instead of BasaltVR.
 - Add Steam Game lists four more games as verified in the headset: Electrician Simulator VR, already

@@ -696,11 +696,13 @@ struct BasaltStreamerApp {
             print("  ALVR UDP video stream connected to \(host):\(AlvrVideoStreamSender.defaultPort); "
                 + "sending H.264 desktop frames.")
         }
-        return .init(refreshRate: streamRefreshRate) {
+        return .init(refreshRate: streamRefreshRate, close: {
             alvrVideo.uninstall(videoSender)
             handshake.stop()
             runtimeLink?.resetInputs()
-        }
+        }, uplinkSilence: {
+            videoSender.uplinkSilenceNanoseconds(at: DispatchTime.now().uptimeNanoseconds)
+        })
     }
 }
 
