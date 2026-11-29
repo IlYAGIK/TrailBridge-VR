@@ -4,6 +4,7 @@
 #include "runtime.hpp"
 #include "control.hpp"
 #include "frame_trace.hpp"
+#include "head_pose_latch.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -17,6 +18,28 @@ const auto session = reinterpret_cast<XrSession>(uintptr_t(1));
 const auto instance = reinterpret_cast<XrInstance>(uintptr_t(2));
 void require(bool value, const char* message) {
     if (!value) { std::fprintf(stderr, "FAIL: %s\n", message); std::exit(1); }
+}
+// The control stand-ins below keep the real latch, so frame.cpp's calls
+// register, tag and release frames exactly as they do in the runtime.
+basalt::HeadPoseLatch headLatch;
+const char kOldHeader[] = "type,frame,timestamp,text,wait_enter,budget_wait,wait_exit,predicted_display,begin,end_enter,end_exit,end_display_time,end_result,layer_count,projection_layers,quad_layers,other_layers,haveFrameViews,controlFrameReady,left_swapchain,left_image,left_slice,left_width,left_height,right_swapchain,right_image,right_slice,right_width,right_height,head_tracked,head_age,left_active,left_age,right_active,right_age,gpu_fence_wait,consume_wait,control_frame";
+std::vector<uint64_t> frameTags;
+// Stands in for the head sample of the eye poses xrLocateViews returned for
+// the frame being ended; zero when the frame did not locate views.
+constexpr uint64_t kLocatedViewsTimestamp = 77;
+constexpr uint64_t kGeneration = 1;
+uint64_t viewsTimestamp = 0;
+basalt::HeadPoseSample headSample(uint64_t timestamp) {
+    basalt::HeadPoseSample sample{};
+    sample.rawPose.orientation.w = 1;
+    sample.rawPose.position.x = static_cast<float>(timestamp);
+    sample.questTimestamp = timestamp;
+    sample.arrival = static_cast<XrTime>(timestamp);
+    return sample;
+}
+bool sameSample(const basalt::HeadPoseSample& a, const basalt::HeadPoseSample& b) {
+    return a.questTimestamp == b.questTimestamp &&
+        a.rawPose.position.x == b.rawPose.position.x;
 }
 std::vector<std::string> split(const std::string& line) {
     std::vector<std::string> result;
@@ -47,10 +70,28 @@ void frames() {
     const XrCompositionLayerBaseHeader* layers[] = {
         reinterpret_cast<const XrCompositionLayerBaseHeader*>(&projection),
         reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quad)};
+    frameTags.clear();
     for (int i = 0; i < 6; ++i) {
         XrFrameState state{}; state.type = XR_TYPE_FRAME_STATE;
         require(waitFrame(session, nullptr, &state) == XR_SUCCESS, "wait frame");
         require(beginFrame(session, nullptr) == XR_SUCCESS, "begin frame");
+        // The head moves twice while the frame renders. Frames 0 to 4 use
+        // only xrLocateSpace, so the latch tags them; frame 5 is tagged with
+        // the sample of the eye poses xrLocateViews returned.
+        const XrTime frameTime = state.predictedDisplayTime;
+        const HeadPoseSample first = headSample(1000 + 10 * i);
+        const HeadPoseSample moved = headSample(1005 + 10 * i);
+        const HeadPoseSample movedAgain = headSample(1009 + 10 * i);
+        viewsTimestamp = i == 5 ? kLocatedViewsTimestamp : 0;
+        require(sameSample(headLatch.resolve(frameTime, first, 0), first), "first locate reads the newest head pose");
+        require(sameSample(headLatch.resolve(frameTime, moved, 0), first), "later locates of the frame repeat it");
+        require(sameSample(headLatch.resolve(frameTime, movedAgain, first.arrival), first), "the frame's head pose stays frozen");
+        require(sameSample(headLatch.resolve(frameTime + 1, moved, 0), moved), "a time xrWaitFrame never returned is not frozen");
+        require(sameSample(headLatch.resolve(0, movedAgain, 0), movedAgain), "time zero reads the newest head pose");
+        if (i == 4) {
+            require(sameSample(headLatch.resolve(frameTime, moved, first.arrival + 1), moved), "a stale frozen pose gives way to the newest");
+            require(sameSample(headLatch.resolve(frameTime, movedAgain, first.arrival + 1), moved), "and the frame freezes again");
+        }
         XrFrameEndInfo end{}; end.type = XR_TYPE_FRAME_END_INFO;
         end.displayTime = state.predictedDisplayTime;
         end.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
@@ -64,8 +105,33 @@ void frames() {
             require(endFrame(session, &end) == XR_ERROR_LAYER_INVALID, "unsupported layer result unchanged");
             end.layers = layers;
         }
+        const size_t tagsBefore = frameTags.size();
         require(endFrame(session, &end) == XR_SUCCESS, "end frame");
+        const bool submitted = i == 1 || i == 3 || i == 5;
+        require(frameTags.size() == tagsBefore + (submitted ? 1 : 0), "only projection frames are handed over");
+        if (submitted) {
+            require(frameTags.back() == (i == 5 ? kLocatedViewsTimestamp : first.questTimestamp),
+                "frame tagged with the head pose it was located with");
+        }
+        uint64_t last = 0;
+        require(headLatch.located(frameTime, &last) && last == (i == 4 ? moved : first).questTimestamp,
+            "an ended frame keeps its sample for a resubmission");
+        require(sameSample(headLatch.resolve(frameTime, movedAgain, 0), movedAgain), "the freeze ends with the frame");
+        require(headLatch.located(frameTime, &last) && last == movedAgain.questTimestamp, "and the time remembers the pose last returned");
     }
+    // The latch is bounded: an abandoned frame is evicted, not kept forever.
+    const XrTime abandoned = 1'000'000'000'000;
+    headLatch.notePredicted(abandoned);
+    require(sameSample(headLatch.resolve(abandoned, headSample(1), 0), headSample(1)), "abandoned frame latched");
+    for (XrTime n = 1; n < static_cast<XrTime>(HeadPoseLatch::kCapacity); ++n) headLatch.notePredicted(abandoned + n);
+    require(sameSample(headLatch.resolve(abandoned, headSample(2), 0), headSample(1)), "kept while within capacity");
+    headLatch.notePredicted(abandoned + HeadPoseLatch::kCapacity);
+    require(sameSample(headLatch.resolve(abandoned, headSample(2), 0), headSample(2)), "oldest registration evicted");
+    uint64_t located = 0;
+    require(!headLatch.located(abandoned + 1, &located) && located == 0, "an unlocated frame has no tag");
+    require(sameSample(headLatch.resolve(abandoned + 2, headSample(3), 0), headSample(3)), "second frame latched");
+    headLatch.reset();
+    require(sameSample(headLatch.resolve(abandoned + 2, headSample(4), 0), headSample(4)), "reset forgets every frame");
     invalidateSessionLifecycle(session);
 }
 }
@@ -81,12 +147,25 @@ bool getSwapchainSubmitState(XrSwapchain, XrSession* s, uint32_t* w, uint32_t* h
                             uint32_t* a, bool* released, uint32_t* index) {
     *s = session; *w = *h = 64; *a = 1; *released = true; *index = 2; return true;
 }
-uint64_t locatedViewsQuestTimestamp(XrSession, XrTime) { return 0; }
+bool locatedViewsPoseTag(XrSession, XrTime, ControlPoseTag* tag) {
+    if (viewsTimestamp == 0) return false;
+    *tag = {viewsTimestamp, kGeneration};
+    return true;
+}
 bool controlActive(XrSession) { return false; }
 XrDuration controlConfiguredDisplayPeriod() { return 1'000'000; }
 bool controlWaitForFrameBudget(XrSession) { return true; }
-void controlNotePredictedDisplayTime(XrSession, XrTime) {}
-void controlFrameReady(int64_t, uint64_t, const ControlFrameView*, uint32_t, uint64_t) {}
+void controlNotePredictedDisplayTime(XrSession, XrTime time) { headLatch.notePredicted(time); }
+ControlPoseTag controlFramePoseTag(XrSession, XrTime time, const ControlPoseTag& viewsTag) {
+    ControlPoseTag tag{};
+    if (viewsTag.generation == kGeneration) tag = viewsTag;
+    else if (headLatch.located(time, &tag.questTimestamp)) tag.generation = kGeneration;
+    return tag;
+}
+void controlEndFramePose(XrSession, XrTime time) { headLatch.endFrame(time); }
+void controlFrameReady(int64_t, const ControlPoseTag& tag, const ControlFrameView*, uint32_t, uint64_t) {
+    frameTags.push_back(tag.questTimestamp);
+}
 }
 int main(int argc, char** argv) {
     using namespace basalt;
@@ -107,6 +186,15 @@ int main(int argc, char** argv) {
     SetEnvironmentVariableA("BASALT_FRAME_TRACE", "Q:\\missing-directory\\trace.csv");
     frameTraceStart();
     require(!frameTraceEnabled(), "bad path disables tracing");
+    // A file an earlier build started has 38 columns. Its rows must not end
+    // up under the new header, nor new rows under its header.
+    const std::string previousPath = std::string(argv[1]) + ".previous";
+    DeleteFileA(previousPath.c_str());
+    {
+        std::ofstream old(argv[1], std::ios::binary);
+        old << "# trailbridge_frame_trace_version=1\n" << kOldHeader << "\nevent,0,1,old_build_row"
+            << std::string(34, ',') << "\n";
+    }
     SetEnvironmentVariableA("BASALT_FRAME_TRACE", argv[1]);
     frameTraceStart();
     require(frameTraceEnabled(), "on starts writer");
@@ -142,6 +230,12 @@ int main(int argc, char** argv) {
     frameTraceFlush(); frameTraceStop();
     std::ifstream file(argv[1]);
     std::string line;
+    {
+        std::ifstream previous(previousPath);
+        std::string kept((std::istreambuf_iterator<char>(previous)), std::istreambuf_iterator<char>());
+        require(kept.find(kOldHeader) != std::string::npos && kept.find("old_build_row") != std::string::npos &&
+                kept.find("quest_pose_timestamp") == std::string::npos, "an earlier build's trace is kept aside unchanged");
+    }
     unsigned count = 0, stale = 0, late = 0, invalidHead = 0, validHead = 0, otherLayer = 0;
     bool header = false, version = false, clock = false;
     const unsigned total[] = {0, 1, 1, 2, 0, 1};
@@ -150,13 +244,19 @@ int main(int argc, char** argv) {
     while (std::getline(file, line)) {
         if (line == "# trailbridge_frame_trace_version=1") version = true;
         if (line.find("# clock_utc_unix_us=") == 0) clock = true;
-        if (line.find("type,frame,") == 0) { require(split(line).size() == 38, "column count"); header = true; }
+        if (line.find("type,frame,") == 0) {
+            require(split(line).size() == 39 && split(line)[38] == "quest_pose_timestamp", "column count");
+            header = true;
+        }
+        require(line.find("old_build_row") == std::string::npos, "new trace does not continue an earlier build's file");
         if (line.find("frame,") == 0) {
             auto c = split(line);
-            require(c.size() == 38 && count < 6, "whole frame row");
+            require(c.size() == 39 && count < 6, "whole frame row");
             require(std::stoul(c[13]) == total[count] && std::stoul(c[14]) == projections[count] &&
                     std::stoul(c[15]) == quads[count] && c[16] == "0", "layer classification");
             require(std::stoi(c[17]) == (projections[count] != 0) && c[17] == c[18], "delivered views and ready");
+            const uint64_t tag = projections[count] == 0 ? 0 : count == 5 ? kLocatedViewsTimestamp : 1000 + 10 * count;
+            require(std::stoull(c[38]) == tag, "frame row carries the head pose timestamp it was tagged with");
             ++count;
         }
         if (line.find("stale_image_reacquired_before_consumed") != std::string::npos) ++stale;
@@ -183,7 +283,7 @@ int main(int argc, char** argv) {
     std::ifstream overflow(overflowPath);
     bool lossReported = false;
     while (std::getline(overflow, line)) {
-        if (!line.empty() && line[0] != '#') require(split(line).size() == 38, "overflow keeps whole rows");
+        if (!line.empty() && line[0] != '#') require(split(line).size() == 39, "overflow keeps whole rows");
         if (line.find(",writer_lost_records_total,") != std::string::npos)
             lossReported = std::stoull(split(line)[1]) > 0;
     }
@@ -216,7 +316,8 @@ int main(int argc, char** argv) {
     require(finalByte == '\n', "killed writer left a whole final line");
     killed.clear(); killed.seekg(0);
     while (std::getline(killed, line))
-        if (!line.empty() && line[0] != '#') require(split(line).size() == 38, "killed trace remains parseable");
+        if (!line.empty() && line[0] != '#') require(split(line).size() == 39, "killed trace remains parseable");
     std::puts("PASS: full-ring loss accounting and abruptly killed trace writer");
     std::puts("PASS: opt-in frame trace lifecycle, layers, late waits and image identity");
+    std::puts("PASS: head pose frozen per frame and frames tagged with it");
 }

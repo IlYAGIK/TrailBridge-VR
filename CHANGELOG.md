@@ -21,6 +21,12 @@ All notable changes to TrailBridge VR are documented here.
   streamer shows that image the right way up; before, the runtime rejected every such frame.
 - When the runtime rejects a layer's image rect, the session log says once which rect and image
   size the game sent.
+- The OpenXR runtime keeps a frame's head pose fixed from the first time the game asks for it until
+  the game submits the frame, as SteamVR does, and tags the frame for the headset with exactly that
+  pose. Before, a game that asks several times per frame, as OpenVR games do through OpenComposite,
+  could see the head move within one frame, and the headset could correct the picture from a newer
+  pose than the one it was drawn with, which can show as judder when the head turns. The frame trace
+  has a new last column, `quest_pose_timestamp`, with the pose each submitted frame was tagged with.
 - For a game that names Unreal Engine as its engine in OpenXR, the Direct3D 11 layer reports that any
   shader can choose the viewport and render-target slice. Unreal Engine 5's instanced stereo needs
   that; without it such games closed at start with "Unable to use Instanced Stereo Rendering". Unity

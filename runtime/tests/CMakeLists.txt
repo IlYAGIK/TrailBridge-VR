@@ -77,6 +77,26 @@ target_compile_definitions(frame_trace_smoke PRIVATE XR_USE_GRAPHICS_API_D3D11)
 target_compile_options(frame_trace_smoke PRIVATE -Wall -Wextra -Wpedantic)
 target_link_options(frame_trace_smoke PRIVATE -static -static-libgcc -static-libstdc++)
 
+add_executable(
+    head_pose_wiring_smoke
+    head_pose_wiring_smoke.cpp
+    ../pe/control.cpp
+    ../pe/frame.cpp
+    ../pe/frame_trace.cpp
+    ../pe/space.cpp
+)
+target_include_directories(head_pose_wiring_smoke PRIVATE ../pe)
+target_link_libraries(head_pose_wiring_smoke PRIVATE OpenXR::headers dxguid ws2_32)
+target_compile_definitions(
+    head_pose_wiring_smoke
+    PRIVATE
+        XR_USE_GRAPHICS_API_D3D11
+        # Lets the test stand in for the streamer daemon; see control.cpp.
+        BASALT_CONTROL_TEST_SEAM
+)
+target_compile_options(head_pose_wiring_smoke PRIVATE -Wall -Wextra -Wpedantic)
+target_link_options(head_pose_wiring_smoke PRIVATE -static -static-libgcc -static-libstdc++)
+
 # Optional external-application gate. This is Khronos' real hello_xr program,
 # not a Basalt-shaped smoke test. Keep it opt-in because it adds a second
 # pinned source download and is primarily run with a connected headset.

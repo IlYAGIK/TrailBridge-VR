@@ -93,6 +93,8 @@ WINEPREFIX=${wine_prefix} WINEDEBUG=-all BASALT_EXPECT_COUNTER_TIME_EXTENSION=1 
     "${wine_bin}" ./loader_smoke.exe
 trace_windows="Z:${build_dir//\//\\}\\frame-trace-smoke.csv"
 WINEPREFIX=${wine_prefix} WINEDEBUG=-all "${wine_bin}" ./frame_trace_smoke.exe "${trace_windows}"
+WINEPREFIX=${wine_prefix} WINEDEBUG=-all "${wine_bin}" ./head_pose_wiring_smoke.exe \
+    "Z:${build_dir//\//\\}\\head-pose-wiring-smoke.csv"
 popd >/dev/null
 
 print "PASS: PE inspection, direct ABI smoke, and official-loader Wine smoke"

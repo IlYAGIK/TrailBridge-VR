@@ -50,7 +50,7 @@ void row(const char* type, const TraceRecord& r, const std::string& text = "") {
     n(r.layers); n(r.projections); n(r.quads); n(r.others); n(r.haveViews); n(r.ready);
     for (const auto& e : r.eyes) { n(e.swapchain); n(e.image); n(e.slice); n(e.width); n(e.height); }
     n(r.head); n(r.headAge); n(r.left); n(r.leftAge); n(r.right); n(r.rightAge);
-    n(r.gpu); n(r.consume); n(r.control);
+    n(r.gpu); n(r.consume); n(r.control); n(r.poseTimestamp);
     line(s);
 }
 bool pop(TraceRecord& r) {
@@ -91,15 +91,46 @@ struct WriterFile {
         gFile = INVALID_HANDLE_VALUE;
     }
 };
+const char kHeader[] = "type,frame,timestamp,text,wait_enter,budget_wait,wait_exit,predicted_display,begin,end_enter,end_exit,end_display_time,end_result,layer_count,projection_layers,quad_layers,other_layers,haveFrameViews,controlFrameReady,left_swapchain,left_image,left_slice,left_width,left_height,right_swapchain,right_image,right_slice,right_width,right_height,head_tracked,head_age,left_active,left_age,right_active,right_age,gpu_fence_wait,consume_wait,control_frame,quest_pose_timestamp";
+HANDLE createTraceFile() {
+    return CreateFileW(gPath, FILE_APPEND_DATA | GENERIC_READ,
+        FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+}
+// Whether the rows already in the file have this build's columns: its column
+// header, the first line that is not a comment, is kHeader.
+bool existingHeaderMatches() {
+    char text[8192]; DWORD length = 0;
+    if (!ReadFile(gFile, text, sizeof(text), &length, nullptr)) return false;
+    const std::string start(text, length);
+    size_t offset = 0;
+    while (offset < start.size() && start[offset] == '#') {
+        offset = start.find('\n', offset);
+        if (offset == std::string::npos) return false;
+        ++offset;
+    }
+    const size_t end = start.find('\n', offset);
+    return end != std::string::npos && start.compare(offset, end - offset, kHeader) == 0;
+}
 bool openTraceFile() {
     const bool absolutePath = gPathLength >= 3 && gPath[1] == L':' &&
         (gPath[2] == L'\\' || gPath[2] == L'/');
-    gFile = absolutePath ? CreateFileW(gPath, FILE_APPEND_DATA | GENERIC_READ,
-        FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr) : INVALID_HANDLE_VALUE;
+    gFile = absolutePath ? createTraceFile() : INVALID_HANDLE_VALUE;
+    LARGE_INTEGER size{};
+    if (gFile != INVALID_HANDLE_VALUE) GetFileSizeEx(gFile, &size);
+    if (gFile != INVALID_HANDLE_VALUE && size.QuadPart != 0 && !existingHeaderMatches()) {
+        // A file an earlier build started has other columns, and rows of two
+        // shapes under one header cannot be read. Keep it beside the new one.
+        CloseHandle(gFile); gFile = INVALID_HANDLE_VALUE;
+        const std::wstring previous = std::wstring(gPath, gPathLength) + L".previous";
+        if (MoveFileExW(gPath, previous.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+            gFile = createTraceFile();
+            size.QuadPart = 0;
+            if (gFile != INVALID_HANDLE_VALUE) GetFileSizeEx(gFile, &size);
+        }
+    }
     if (gFile == INVALID_HANDLE_VALUE) {
         std::fprintf(stderr, "Basalt OpenXR: cannot open frame trace; tracing disabled\n"); return false;
     }
-    LARGE_INTEGER size{}; GetFileSizeEx(gFile, &size);
     if (size.QuadPart == 0) {
         const int64_t before = frameTraceNow();
         FILETIME wall{}; GetSystemTimeAsFileTime(&wall);
@@ -111,8 +142,9 @@ bool openTraceFile() {
         line("# missing_timestamp=0; unknown_duration_or_state=-1; incomplete_frame has no successful EndFrame");
         line("# pose_ages=age since runtime packet arrival at xrLocateViews; Quest and runtime clocks are different domains");
         line("# gpu_fence_wait=waiter fence duration; consume_wait=fence completion to exact FrameConsumed ACK; timings overlap");
+        line("# quest_pose_timestamp=Quest clock ns of the head pose a submitted frame is tagged with; 0=none");
         line("# stale_image_event=source image reacquired before exact FrameConsumed ACK; candidate only; actual concurrent Metal reads are not observable");
-        line("type,frame,timestamp,text,wait_enter,budget_wait,wait_exit,predicted_display,begin,end_enter,end_exit,end_display_time,end_result,layer_count,projection_layers,quad_layers,other_layers,haveFrameViews,controlFrameReady,left_swapchain,left_image,left_slice,left_width,left_height,right_swapchain,right_image,right_slice,right_width,right_height,head_tracked,head_age,left_active,left_age,right_active,right_age,gpu_fence_wait,consume_wait,control_frame");
+        line(kHeader);
     }
     return !gWriteFailed;
 }

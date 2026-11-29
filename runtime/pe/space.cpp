@@ -81,29 +81,33 @@ struct HeldViews {
     XrSpace space = XR_NULL_HANDLE;
     XrPosef poses[kViewCount]{};
     basalt::ControlLocalDefinition local{};
+    // The head sample the poses were computed from.
+    basalt::ControlPoseTag tag{};
 };
 HeldViews gHeldViews;
 struct LocatedViewsSample {
     XrSession session = XR_NULL_HANDLE;
     XrTime displayTime = 0;
-    uint64_t questTimestamp = 0;
+    basalt::ControlPoseTag tag{};
 };
 constexpr size_t kLocatedViewsSampleCapacity = 16;
 std::array<LocatedViewsSample, kLocatedViewsSampleCapacity> gLocatedViewsSamples{};
 size_t gNextLocatedViewsSample = 0;
 
+// Remembers which head sample the eye poses returned for displayTime came
+// from, so the frame rendered with them is tagged with that sample.
 void recordLocatedViewsSample(
-    XrSession session, XrTime displayTime, uint64_t questTimestamp) {
+    XrSession session, XrTime displayTime, const basalt::ControlPoseTag& tag) {
     AcquireSRWLockExclusive(&gSpaceLock);
     for (LocatedViewsSample& sample : gLocatedViewsSamples) {
         if (sample.session == session && sample.displayTime == displayTime) {
-            sample.questTimestamp = questTimestamp;
+            sample.tag = tag;
             ReleaseSRWLockExclusive(&gSpaceLock);
             return;
         }
     }
     gLocatedViewsSamples[gNextLocatedViewsSample] = {
-        session, displayTime, questTimestamp};
+        session, displayTime, tag};
     gNextLocatedViewsSample =
         (gNextLocatedViewsSample + 1) % kLocatedViewsSampleCapacity;
     ReleaseSRWLockExclusive(&gSpaceLock);
@@ -518,11 +522,11 @@ XrResult XRAPI_CALL locateViews(
     ReleaseSRWLockShared(&gSpaceLock);
 
     XrPosef headInLocal{};
-    uint64_t headQuestTimestamp = 0;
+    ControlPoseTag headTag{};
     ControlLocalDefinition local{};
     const bool headTracked = controlHeadPose(
         session, viewLocateInfo->displayTime,
-        &headQuestTimestamp, &headInLocal, frameTraceEnabled(), &local);
+        &headTag, &headInLocal, frameTraceEnabled(), &local);
     XrPosef baseInLocal{};
     bool baseTracked = false;
     if (base.kind == SpaceKind::kReference) {
@@ -559,6 +563,7 @@ XrResult XRAPI_CALL locateViews(
     // as stored. That includes a fresh head with a lost controller base: the
     // last known eye-in-controller relation is a valid, untracked estimate.
     XrPosef heldPoses[kViewCount]{};
+    ControlPoseTag heldTag{};
     bool viewsHeld = false;
     if (!viewsTracked) {
         ControlLocalDefinition heldLocal{};
@@ -569,6 +574,7 @@ XrResult XRAPI_CALL locateViews(
                 heldPoses[index] = gHeldViews.poses[index];
             }
             heldLocal = gHeldViews.local;
+            heldTag = gHeldViews.tag;
         }
         ReleaseSRWLockShared(&gSpaceLock);
         // LOCAL, LOCAL_FLOOR and STAGE share the LOCAL origin. Poses held on
@@ -599,9 +605,7 @@ XrResult XRAPI_CALL locateViews(
             : 0;
     *viewCountOutput = kViewCount;
     if (viewCapacityInput == 0) {
-        recordLocatedViewsSample(
-            session, viewLocateInfo->displayTime,
-            headTracked ? headQuestTimestamp : 0);
+        // No pose is returned, so this call does not decide the frame's tag.
         return XR_SUCCESS;
     }
     if (views == nullptr) {
@@ -647,11 +651,16 @@ XrResult XRAPI_CALL locateViews(
             gHeldViews.poses[index] = views[index].pose;
         }
         gHeldViews.local = local;
+        gHeldViews.tag = headTag;
         ReleaseSRWLockExclusive(&gSpaceLock);
     }
-    recordLocatedViewsSample(
-        session, viewLocateInfo->displayTime,
-        headTracked ? headQuestTimestamp : 0);
+    // The frame is tagged with the head sample of the poses the application
+    // was given: held poses keep the sample they were computed from. A call
+    // that returned no pose leaves an earlier answer for this time in place.
+    if (viewsTracked || viewsHeld) {
+        recordLocatedViewsSample(
+            session, viewLocateInfo->displayTime, viewsTracked ? headTag : heldTag);
+    }
     return XR_SUCCESS;
 }
 
@@ -708,21 +717,22 @@ void invalidateSpacesForSession(XrSession session) {
     ReleaseSRWLockExclusive(&gSpaceLock);
 }
 
-uint64_t locatedViewsQuestTimestamp(XrSession session, XrTime displayTime) {
+bool locatedViewsPoseTag(XrSession session, XrTime displayTime, ControlPoseTag* tag) {
     AcquireSRWLockShared(&gSpaceLock);
-    uint64_t timestamp = 0;
+    bool found = false;
     for (size_t offset = 0; offset < kLocatedViewsSampleCapacity; ++offset) {
         const size_t index =
             (gNextLocatedViewsSample + kLocatedViewsSampleCapacity - 1 - offset) %
             kLocatedViewsSampleCapacity;
         const LocatedViewsSample& sample = gLocatedViewsSamples[index];
         if (sample.session == session && sample.displayTime == displayTime) {
-            timestamp = sample.questTimestamp;
+            *tag = sample.tag;
+            found = true;
             break;
         }
     }
     ReleaseSRWLockShared(&gSpaceLock);
-    return timestamp;
+    return found;
 }
 
 bool isSpaceForSession(XrSpace space, XrSession session) {

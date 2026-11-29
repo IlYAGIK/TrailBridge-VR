@@ -18,6 +18,7 @@
 #include "basalt_control_protocol.h"
 #include "pose_math.hpp"
 #include "control_file.hpp"
+#include "head_pose_latch.hpp"
 
 namespace {
 
@@ -124,6 +125,12 @@ bool gHeadPoseValid = false;
 uint64_t gHeadPoseQuestTimestamp = 0;
 XrTime gHeadPoseArrival = 0;
 XrPosef gRawHeadPose{};
+// The head sample each frame in flight was first located with; see
+// head_pose_latch.hpp. Guarded by gControlLock held exclusively.
+basalt::HeadPoseLatch gHeadPoseLatch;
+// Counts the Quest clocks seen: a timestamp read under an earlier value
+// belongs to a tracking session the headset no longer knows.
+uint64_t gTrackingGeneration = 1;
 bool gLocalOriginValid = false;
 XrPosef gLocalFromQuest{};
 XrPosef gPreviousLocalFromQuest{};
@@ -169,6 +176,8 @@ void resetTrackingStateLocked() {
     gHeadPoseQuestTimestamp = 0;
     gHeadPoseArrival = 0;
     gRawHeadPose = {};
+    gHeadPoseLatch.reset();
+    ++gTrackingGeneration;
     gLocalOriginValid = false;
     gLocalFromQuest = basalt::identityPose();
     gPreviousLocalFromQuest = gLocalFromQuest;
@@ -568,6 +577,10 @@ bool parseInputReset(size_t payloadLength) {
     gHeadPoseValid = false;
     gHeadPoseQuestTimestamp = 0;
     gHeadPoseArrival = 0;
+    // A sample read on the old Quest clock would tag a frame with a
+    // timestamp the new session cannot match.
+    gHeadPoseLatch.reset();
+    ++gTrackingGeneration;
     return true;
 }
 
@@ -1342,6 +1355,32 @@ void controlNotePredictedDisplayTime(XrSession session, XrTime predictedDisplayT
         predictedDisplayTime > gLatestPredictedDisplayTime) {
         gLatestPredictedDisplayTime = predictedDisplayTime;
     }
+    if (session != XR_NULL_HANDLE && gControlSession == session) {
+        gHeadPoseLatch.notePredicted(predictedDisplayTime);
+    }
+    ReleaseSRWLockExclusive(&gControlLock);
+}
+
+ControlPoseTag controlFramePoseTag(
+    XrSession session, XrTime displayTime, const ControlPoseTag& viewsTag) {
+    ControlPoseTag tag{};
+    AcquireSRWLockExclusive(&gControlLock);
+    if (session != XR_NULL_HANDLE && gControlSession == session) {
+        if (viewsTag.generation == gTrackingGeneration) {
+            tag = viewsTag;
+        } else if (gHeadPoseLatch.located(displayTime, &tag.questTimestamp)) {
+            tag.generation = gTrackingGeneration;
+        }
+    }
+    ReleaseSRWLockExclusive(&gControlLock);
+    return tag;
+}
+
+void controlEndFramePose(XrSession session, XrTime predictedDisplayTime) {
+    AcquireSRWLockExclusive(&gControlLock);
+    if (session != XR_NULL_HANDLE && gControlSession == session) {
+        gHeadPoseLatch.endFrame(predictedDisplayTime);
+    }
     ReleaseSRWLockExclusive(&gControlLock);
 }
 
@@ -1378,16 +1417,18 @@ bool controlWaitForFrameBudget(XrSession session) {
     return active;
 }
 
-void controlTraceTrackingLocked(XrSession session, XrTime displayTime, bool headTracked, XrTime now);
+void controlTraceTrackingLocked(
+    XrSession session, XrTime displayTime, bool headTracked, XrTime headArrival, XrTime now);
 
 bool controlHeadPose(
     XrSession session,
     XrTime locateTime,
-    uint64_t* questTimestampNanoseconds,
+    ControlPoseTag* tag,
     XrPosef* poseInLocal,
     bool traceLocate,
     ControlLocalDefinition* localDefinition) {
-    AcquireSRWLockShared(&gControlLock);
+    // Exclusive: the first locate of a frame latches its head sample.
+    AcquireSRWLockExclusive(&gControlLock);
     // Read the clock under the lock. A pose stored while this thread waited
     // for the lock would otherwise look newer than now and count as lost.
     const XrTime now = monotonicTime();
@@ -1405,27 +1446,39 @@ bool controlHeadPose(
         localDefinition->localFromQuest = localDefinition->valid
             ? localTransformForTimeLocked(locateTime) : basalt::identityPose();
     }
+    XrTime headArrival = gHeadPoseArrival;
     if (fresh) {
-        if (questTimestampNanoseconds != nullptr) {
-            *questTimestampNanoseconds = gHeadPoseQuestTimestamp;
+        // Every locate for one xrWaitFrame time reads the sample the first
+        // of them read, unless that sample has itself grown stale: then the
+        // frame moves on to the newest one, so a pose reported as tracked is
+        // never older than the freshness limit. Other times, and a head that
+        // is not fresh, behave as before: the newest sample, or no pose.
+        const HeadPoseSample sample = gHeadPoseLatch.resolve(
+            locateTime, {gRawHeadPose, gHeadPoseQuestTimestamp, gHeadPoseArrival},
+            now - kHeadPoseFreshness);
+        headArrival = sample.arrival;
+        if (tag != nullptr) {
+            *tag = {sample.questTimestamp, gTrackingGeneration};
         }
         if (poseInLocal != nullptr) {
             *poseInLocal = poseCompose(
-                localTransformForTimeLocked(locateTime), gRawHeadPose);
+                localTransformForTimeLocked(locateTime), sample.rawPose);
         }
     }
-    if (traceLocate) controlTraceTrackingLocked(session, locateTime, fresh, now);
-    ReleaseSRWLockShared(&gControlLock);
+    if (traceLocate) controlTraceTrackingLocked(session, locateTime, fresh, headArrival, now);
+    ReleaseSRWLockExclusive(&gControlLock);
     return fresh;
 }
 
-void controlTraceTrackingLocked(XrSession session, XrTime displayTime, bool headTracked, XrTime now) {
+void controlTraceTrackingLocked(
+    XrSession session, XrTime displayTime, bool headTracked, XrTime headArrival, XrTime now) {
     TraceRecord r; r.kind = TraceKind::Locate; r.time = now / 1000;
     r.display = displayTime / 1000; r.head = headTracked;
     const bool connected = session != XR_NULL_HANDLE && gControlSession == session &&
         gSocket != INVALID_SOCKET && !gReceiverFailed;
-    if (gHeadPoseArrival > 0 && now >= gHeadPoseArrival)
-        r.headAge = (now - gHeadPoseArrival) / 1000;
+    // The age of the sample the locate returned, which a frozen frame keeps.
+    if (headArrival > 0 && now >= headArrival)
+        r.headAge = (now - headArrival) / 1000;
     for (size_t i = 0; i < 2; ++i) {
         const auto& c = gControllerInputs[i];
         const int64_t age = c.poseArrival > 0 && now >= c.poseArrival ? (now - c.poseArrival) / 1000 : -1;
@@ -1633,7 +1686,7 @@ void controlUnregisterSwapchain(XrSwapchain swapchain) {
 
 void controlFrameReady(
     int64_t displayTime,
-    uint64_t questTrackingTimestampNanoseconds,
+    const ControlPoseTag& poseTag,
     const ControlFrameView* views,
     uint32_t viewCount,
     uint64_t traceFrame) {
@@ -1687,7 +1740,9 @@ void controlFrameReady(
     MessageWriter writer(slot->payload, sizeof(slot->payload));
     writer.u64(frameNumber);
     writer.s64(displayTime);
-    writer.u64(questTrackingTimestampNanoseconds);
+    // Checked here, under the lock that orders it against a tracking reset:
+    // the headset cannot match a timestamp of its previous clock.
+    writer.u64(poseTag.generation == gTrackingGeneration ? poseTag.questTimestamp : 0);
     writer.u32(viewCount);
     for (uint32_t index = 0; index < viewCount; ++index) {
         const ControlFrameView& view = preparedViews[index];
@@ -1731,5 +1786,33 @@ void controlFrameReady(
     }
     ReleaseSRWLockExclusive(&gControlLock);
 }
+
+#ifdef BASALT_CONTROL_TEST_SEAM
+// Test seam, compiled only into runtime/tests/head_pose_wiring_smoke: the
+// streamer daemon needs the DXMT fork, so the test stands in for the
+// connection and hands messages to the same parsers the receiver thread uses.
+void controlTestConnect(XrSession session) {
+    AcquireSRWLockExclusive(&gControlLock);
+    if (!gWsaStarted) {
+        WSADATA wsaData{};
+        gWsaStarted = WSAStartup(MAKEWORD(2, 2), &wsaData) == 0;
+    }
+    resetTrackingStateLocked();
+    gControlSession = session;
+    gSocket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    gReceiverFailed = false;
+    ReleaseSRWLockExclusive(&gControlLock);
+}
+
+bool controlTestReceive(uint16_t type, const uint8_t* payload, size_t payloadLength) {
+    RecenterNotification recenter{};
+    AcquireSRWLockExclusive(&gControlLock);
+    const bool accepted = gSocket != INVALID_SOCKET &&
+        (type == BASALT_MSG_HEAD_POSE ? parseHeadPose(payload, payloadLength, &recenter)
+            : type == BASALT_MSG_INPUT_RESET && parseInputReset(payloadLength));
+    ReleaseSRWLockExclusive(&gControlLock);
+    return accepted;
+}
+#endif
 
 }  // namespace basalt

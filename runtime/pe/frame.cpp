@@ -34,6 +34,11 @@ XrSessionState gSessionState = XR_SESSION_STATE_UNKNOWN;
 bool gSessionRunning = false;
 bool gWaitToken = false;
 bool gFrameBegun = false;
+// The predictedDisplayTime of the frame that holds the wait token, and of the
+// begun frame. An application may name another time in xrEndFrame, and may
+// already be locating the next frame; only these say which frame ends.
+XrTime gWaitingDisplayTime = 0;
+XrTime gBegunDisplayTime = 0;
 XrTime gNextWaitDeadline = 0;
 XrTime gLastPrediction = 0;
 XrTime gLastEventTime = 0;
@@ -107,6 +112,8 @@ XrTime monotonicTime() {
 void resetFrameStateLocked() {
     gWaitToken = false;
     gFrameBegun = false;
+    gWaitingDisplayTime = 0;
+    gBegunDisplayTime = 0;
     gNextWaitDeadline = 0;
     gLastPrediction = 0;
     WakeAllConditionVariable(&gFrameCondition);
@@ -758,6 +765,7 @@ XrResult waitFrameImpl(
                              : gLastPrediction + gDisplayPeriod);
     gLastPrediction = predictedDisplayTime;
     gWaitToken = true;
+    gWaitingDisplayTime = predictedDisplayTime;
     frameState->predictedDisplayTime = predictedDisplayTime;
     frameState->predictedDisplayPeriod = gDisplayPeriod;
     // With the streamer daemon consuming frames, submitted images are
@@ -810,7 +818,9 @@ XrResult beginFrameImpl(
 
     gWaitToken = false;
     const bool discarded = gFrameBegun;
+    const XrTime discardedDisplayTime = gBegunDisplayTime;
     gFrameBegun = true;
+    gBegunDisplayTime = gWaitingDisplayTime;
     if (tracing) {
         TraceRecord r; r.kind = TraceKind::Begin;
         r.control = discarded ? gTraceBegun : 0;
@@ -820,6 +830,9 @@ XrResult beginFrameImpl(
     }
     WakeAllConditionVariable(&gFrameCondition);
     ReleaseSRWLockExclusive(&gLifecycleLock);
+    if (discarded) {
+        controlEndFramePose(session, discardedDisplayTime);
+    }
     return discarded ? XR_FRAME_DISCARDED : XR_SUCCESS;
 }
 
@@ -934,10 +947,22 @@ XrResult endFrameImpl(
         queueStateLocked(XR_SESSION_STATE_VISIBLE);
         queueStateLocked(XR_SESSION_STATE_FOCUSED);
     }
-    const uint64_t questTrackingTimestamp = haveFrameViews
-        ? locatedViewsQuestTimestamp(session, frameEndInfo->displayTime) : 0;
+    // The frame is tagged with the head sample of the eye poses the
+    // application was given for the displayTime it names, or, when it only
+    // used xrLocateSpace, of the head pose it was given for that time.
+    ControlPoseTag poseTag{};
+    if (haveFrameViews) {
+        ControlPoseTag viewsTag{};
+        locatedViewsPoseTag(session, frameEndInfo->displayTime, &viewsTag);
+        poseTag = controlFramePoseTag(session, frameEndInfo->displayTime, viewsTag);
+    }
+    // The freeze that ends is the begun frame's own, whatever displayTime
+    // the application passed: the next frame may already be locating.
+    controlEndFramePose(session, gBegunDisplayTime);
+    gBegunDisplayTime = 0;
     if (tracing) {
         trace.haveViews = haveFrameViews; trace.ready = haveFrameViews;
+        trace.poseTimestamp = poseTag.questTimestamp;
         if (haveFrameViews) for (size_t i = 0; i < 2; ++i) {
             const auto& v = frameViews[i];
             trace.eyes[i] = {v.swapchainId, v.imageIndex, v.imageArrayIndex,
@@ -948,7 +973,7 @@ XrResult endFrameImpl(
     if (haveFrameViews) {
         controlFrameReady(
             frameEndInfo->displayTime,
-            questTrackingTimestamp,
+            poseTag,
             frameViews, 2, tracing ? trace.frame : 0);
     }
     return XR_SUCCESS;

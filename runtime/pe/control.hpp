@@ -44,7 +44,28 @@ XrDuration controlConfiguredDisplayPeriod();
 bool controlWaitForFrameBudget(XrSession session);
 // Records a predictedDisplayTime returned by xrWaitFrame, so a later recenter
 // takes effect only after every frame the application may be rendering.
+// It also registers the time with the head pose latch: until that frame
+// ends, every locate for the time returns the head sample the first of them
+// read (see head_pose_latch.hpp).
 void controlNotePredictedDisplayTime(XrSession session, XrTime predictedDisplayTime);
+
+// Names the head sample a pose was computed from. Quest timestamps restart
+// when the headset reconnects, so a timestamp only means something within
+// the tracking generation it was read in. Zero is "no sample".
+struct ControlPoseTag {
+    uint64_t questTimestamp = 0;
+    uint64_t generation = 0;
+};
+
+// The tag of a frame submitted for displayTime: viewsTag, the sample its
+// xrLocateViews returned, while that is of the current tracking generation;
+// otherwise the sample last located for a time xrWaitFrame returned (a frame
+// that only used xrLocateSpace); otherwise zero.
+ControlPoseTag controlFramePoseTag(
+    XrSession session, XrTime displayTime, const ControlPoseTag& viewsTag);
+// Ends the head pose freeze of the frame xrWaitFrame returned
+// predictedDisplayTime for: at its xrEndFrame, or when it is discarded.
+void controlEndFramePose(XrSession session, XrTime predictedDisplayTime);
 
 // The LOCAL definition (LOCAL-from-Quest) that a locate uses. valid is false
 // while the session has no control connection or no LOCAL origin yet.
@@ -53,17 +74,20 @@ struct ControlLocalDefinition {
     XrPosef localFromQuest;
 };
 
-// Returns the latest fresh ALVR head pose (LOCAL-from-HEAD), selecting the
+// Returns the fresh ALVR head pose (LOCAL-from-HEAD) for locateTime: the
+// sample latched for an xrWaitFrame predictedDisplayTime (the newest one at
+// the first locate of that frame), else the newest one. It selects the
 // previous LOCAL definition for locateTime values before a pending recenter's
 // changeTime. The Quest timestamp is preserved only for ordering because it is
-// not in the runtime's XrTime clock domain. False means disconnected, missing,
-// or stale tracking. A zero locateTime selects the current definition.
+// not in the runtime's XrTime clock domain; tag, when given, receives it with
+// its tracking generation. False means disconnected, missing, or stale
+// tracking: a frozen sample older than the freshness limit is never returned. A zero locateTime selects the current definition.
 // localDefinition, when given, receives the definition selected for
 // locateTime under the same lock, also while the head pose itself is stale.
 bool controlHeadPose(
     XrSession session,
     XrTime locateTime,
-    uint64_t* questTimestampNanoseconds,
+    ControlPoseTag* tag,
     XrPosef* poseInLocal,
     bool traceLocate = false,
     ControlLocalDefinition* localDefinition = nullptr);
@@ -176,11 +200,19 @@ bool prepareSwapchainViewForExport(
 // number on the caller's thread (must be the xrEndFrame thread, which owns
 // the immediate context per XR_KHR_D3D11_enable), and a waiter thread sends
 // the message only after the fence completes (Phase 1 frame-done contract).
+// A poseTag of an earlier tracking generation is sent as no timestamp.
 void controlFrameReady(
     int64_t displayTime,
-    uint64_t questTrackingTimestampNanoseconds,
+    const ControlPoseTag& poseTag,
     const ControlFrameView* views,
     uint32_t viewCount,
     uint64_t traceFrame = 0);
+
+#ifdef BASALT_CONTROL_TEST_SEAM
+// See control.cpp. Marks the session connected without a daemon, and feeds
+// one HeadPose or InputReset message to the receiver's own parsers.
+void controlTestConnect(XrSession session);
+bool controlTestReceive(uint16_t type, const uint8_t* payload, size_t payloadLength);
+#endif
 
 }  // namespace basalt

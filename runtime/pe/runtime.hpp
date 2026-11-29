@@ -256,7 +256,10 @@ XrResult XRAPI_CALL createReferenceSpace(
     XrSpace* space);
 XrResult XRAPI_CALL destroySpace(XrSpace space);
 void invalidateSpacesForSession(XrSession session);
-uint64_t locatedViewsQuestTimestamp(XrSession session, XrTime displayTime);
+struct ControlPoseTag;
+// The head sample of the eye poses xrLocateViews last returned for
+// displayTime; false when it returned none.
+bool locatedViewsPoseTag(XrSession session, XrTime displayTime, ControlPoseTag* tag);
 bool sessionHasReferenceSpace(
     XrSession session, XrReferenceSpaceType referenceSpaceType);
 XrResult XRAPI_CALL enumerateSwapchainFormats(

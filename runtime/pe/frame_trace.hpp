@@ -26,6 +26,7 @@ struct TraceRecord {
     TraceEye eyes[2]{};
     int64_t head = -1, headAge = -1, left = -1, leftAge = -1, right = -1, rightAge = -1;
     int64_t gpu = -1, consume = -1;
+    uint64_t poseTimestamp = 0; // Quest clock; the head sample a frame is tagged with
     char text[64]{};
 };
 int64_t frameTraceNow(); // QPC, same clock as XrTime, converted to microseconds
