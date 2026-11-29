@@ -1369,7 +1369,7 @@ final class BasaltAppModel: ObservableObject {
 
     static func logLine(for fix: GameCompatibilityFix) -> String {
         switch fix {
-        case .vtolVRSeparateEyePasses, .gorn2SeparateEyePasses:
+        case .vtolVRSeparateEyePasses, .gorn2SeparateEyePasses, .thrillOfTheFightSeparateEyePasses:
             L10n.string(.modelGameFixSeparateEyePasses, fix.gameName)
         }
     }

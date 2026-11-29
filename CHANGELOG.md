@@ -59,6 +59,8 @@ All notable changes to TrailBridge VR are documented here.
   right eye stays black. The game's original OpenVRSettings.asset is kept beside it. These fixes now
   change the copy of the game that the launch starts, also when it sits in a folder below the game
   folder, as in some folders added by hand, and never write through a symbolic link.
+- The Thrill of the Fight is switched to one render pass per eye before every launch too; without
+  it the right eye stays black.
 - Saved session logs, metrics and diagnostic reports, and the logs of Wine commands, are named
   TrailBridgeVR instead of BasaltVR.
 - The Direct3D 11 layer keeps a game's vertex or index buffer bound while the game also binds that

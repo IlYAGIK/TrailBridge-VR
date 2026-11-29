@@ -96,6 +96,33 @@ final class GameCompatibilityFixTests: XCTestCase {
             .hasPrefix("StereoRenderingMode: 0\r\n"))
     }
 
+    /// The settings The Thrill of the Fight ships with, as in its game folder.
+    private let thrillShipped = Data((
+        "StereoRenderingMode: 1\r\n"
+        + "InitializationType: 1\r\n"
+        + "EditorAppKey: application.generated.unity.thethrillofthefight.exe\r\n"
+        + "ActionManifestFileRelativeFilePath: StreamingAssets\\SteamVR\\actions.json\r\n"
+        + "MirrorView: 2\r\n").utf8)
+
+    func testTheThrillOfTheFightGetsSeparateEyePasses() throws {
+        // Its Unity player name has spaces: "The Thrill Of The Fight.exe".
+        let root = try temporaryDirectory()
+        try writeUnityGame("The Thrill Of The Fight", into: root, settings: thrillShipped)
+        let executable = root.appendingPathComponent("The Thrill Of The Fight.exe")
+        let settings = root.appendingPathComponent(
+            "The Thrill Of The Fight_Data/StreamingAssets/SteamVR/OpenVRSettings.asset")
+
+        XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root, executable: executable),
+                       [.thrillOfTheFightSeparateEyePasses])
+        let expected = String(decoding: thrillShipped, as: UTF8.self)
+            .replacingOccurrences(of: "StereoRenderingMode: 1", with: "StereoRenderingMode: 0")
+        XCTAssertEqual(try Data(contentsOf: settings), Data(expected.utf8))
+        XCTAssertEqual(try Data(contentsOf: settings.appendingPathExtension("basalt-original")), thrillShipped)
+        XCTAssertEqual(GameCompatibilityFix.thrillOfTheFightSeparateEyePasses.gameName, "The Thrill of the Fight")
+        XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root, executable: executable), [],
+                       "an applied fix is not applied again")
+    }
+
     func testTheGameIsLookedForOnlyTwoLevelsDownAndNotThroughLinks() throws {
         let root = try temporaryDirectory()
         let deep = root.appendingPathComponent("a/b/c", isDirectory: true)

@@ -18,11 +18,16 @@ public enum GameCompatibilityFix: String, CaseIterable, Sendable {
     /// `setStereoRenderingModeToMultiPass` for why.
     case gorn2SeparateEyePasses
 
+    /// The Thrill of the Fight (Unity 2021.3) asks for the same single pass
+    /// through OpenVR, and its right eye stays black through TrailBridge too.
+    case thrillOfTheFightSeparateEyePasses
+
     /// The name of the game shown in the session log.
     public var gameName: String {
         switch self {
         case .vtolVRSeparateEyePasses: "VTOL VR"
         case .gorn2SeparateEyePasses: "GORN 2"
+        case .thrillOfTheFightSeparateEyePasses: "The Thrill of the Fight"
         }
     }
 
@@ -32,6 +37,7 @@ public enum GameCompatibilityFix: String, CaseIterable, Sendable {
         switch self {
         case .vtolVRSeparateEyePasses: "VTOLVR"
         case .gorn2SeparateEyePasses: "GORN2"
+        case .thrillOfTheFightSeparateEyePasses: "The Thrill Of The Fight"
         }
     }
 
@@ -144,8 +150,8 @@ public enum GameCompatibilityFix: String, CaseIterable, Sendable {
     /// a geometry shader can choose the render-target slice (DXMT fork patch
     /// 0004), as it does for every game that does not name Unreal Engine, and
     /// Unity then turns single-pass rendering off. In games on Unity's
-    /// built-in render pipeline, such as VTOL VR and GORN 2, the right eye
-    /// stays black. Unity's Universal Render Pipeline keeps drawing both
+    /// built-in render pipeline, such as VTOL VR, GORN 2 and The Thrill of
+    /// the Fight, the right eye stays black. Unity's Universal Render Pipeline keeps drawing both
     /// slices in one pass, so BRUTALISTICK VR shows both eyes.
     static func setStereoRenderingModeToMultiPass(in settings: URL,
                                                   fileManager: FileManager) throws -> Bool {
