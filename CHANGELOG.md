@@ -13,6 +13,13 @@ All notable changes to TrailBridge VR are documented here.
   shader can choose the viewport and render-target slice. Unreal Engine 5's instanced stereo needs
   that; without it such games closed at start with "Unable to use Instanced Stereo Rendering". Unity
   games, and games that reach OpenXR through OpenComposite, keep the multipass path.
+- Controller bindings that name an input's parent path, as Unreal Engine 5 games do for the
+  trigger and grip (`.../input/trigger`), are accepted as OpenXR 1.0 allows. Before, one such path
+  made the runtime refuse a game's whole Quest Touch binding, and the game had no hands and no
+  buttons. A valid input with nothing of the action's type is left unbound instead of refusing
+  the whole binding. A trigger or grip read as a button now presses at 0.55 and releases below
+  0.45, so holding it near half travel no longer flickers. The session log says which suggested
+  bindings were refused or left unbound, and why.
 - Over Wi-Fi, a headset that sends nothing for five seconds now counts as gone, and the session
   waits for it to connect again; before, that waited until its connection timed out, half a minute
   or more. When ALVR on the connected headset is restarted, the session connects to it again within

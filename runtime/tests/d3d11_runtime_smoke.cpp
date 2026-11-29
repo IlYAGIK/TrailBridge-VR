@@ -1098,12 +1098,119 @@ int main(int argc, char** argv) {
         return fail("xrSyncActions before attach", result);
     }
 
+    // Unreal Engine names some Touch inputs by their parent path, as OpenXR
+    // 1.0 allows: a click on `.../input/trigger` reads `.../trigger/value`
+    // with a threshold, `.../input/x` is `.../x/click`, `.../input/grip` is
+    // `.../grip/pose`, a float on `.../input/squeeze` is `.../squeeze/value`,
+    // a boolean on `.../input/thumbrest` is `.../thumbrest/touch`, and one on
+    // `.../input/thumbstick` is its click. A valid parent with no input of the
+    // action's type (a pose on the trigger) is accepted and left unbound; a
+    // path that is no input of the profile refuses the whole suggestion. The
+    // main suggestion below binds Grab through `.../input/squeeze` and checks
+    // the bound source it resolves to.
+    {
+        auto failParent = [&](const char* operation, XrResult failed) {
+            xrDestroySession(session);
+            release(context);
+            release(device);
+            xrDestroyInstance(instance);
+            return fail(operation, failed);
+        };
+        XrActionSetCreateInfo parentSetInfo{};
+        parentSetInfo.type = XR_TYPE_ACTION_SET_CREATE_INFO;
+        std::strncpy(parentSetInfo.actionSetName, "parent_paths", XR_MAX_ACTION_SET_NAME_SIZE - 1);
+        std::strncpy(parentSetInfo.localizedActionSetName, "Parent Paths",
+                     XR_MAX_LOCALIZED_ACTION_SET_NAME_SIZE - 1);
+        XrActionSet parentSet = XR_NULL_HANDLE;
+        result = xrCreateActionSet(instance, &parentSetInfo, &parentSet);
+        XrAction clickAction = XR_NULL_HANDLE;
+        XrAction squeezeAction = XR_NULL_HANDLE;
+        XrAction buttonAction = XR_NULL_HANDLE;
+        XrAction handAction = XR_NULL_HANDLE;
+        XrAction restAction = XR_NULL_HANDLE;
+        XrAction stickClickAction = XR_NULL_HANDLE;
+        const struct {
+            const char* name;
+            XrActionType type;
+            XrAction* action;
+        } parentActions[] = {
+            {"trigger_click", XR_ACTION_TYPE_BOOLEAN_INPUT, &clickAction},
+            {"squeeze_amount", XR_ACTION_TYPE_FLOAT_INPUT, &squeezeAction},
+            {"x_button", XR_ACTION_TYPE_BOOLEAN_INPUT, &buttonAction},
+            {"hand_pose", XR_ACTION_TYPE_POSE_INPUT, &handAction},
+            {"thumb_rest", XR_ACTION_TYPE_BOOLEAN_INPUT, &restAction},
+            {"stick_click", XR_ACTION_TYPE_BOOLEAN_INPUT, &stickClickAction},
+        };
+        for (const auto& parentAction : parentActions) {
+            if (XR_FAILED(result)) {
+                break;
+            }
+            XrActionCreateInfo info{};
+            info.type = XR_TYPE_ACTION_CREATE_INFO;
+            info.actionType = parentAction.type;
+            std::strncpy(info.actionName, parentAction.name, XR_MAX_ACTION_NAME_SIZE - 1);
+            std::strncpy(info.localizedActionName, parentAction.name,
+                         XR_MAX_LOCALIZED_ACTION_NAME_SIZE - 1);
+            result = xrCreateAction(parentSet, &info, parentAction.action);
+        }
+        const char* parentPathStrings[] = {
+            "/interaction_profiles/oculus/touch_controller",
+            "/user/hand/left/input/trigger",
+            "/user/hand/left/input/squeeze",
+            "/user/hand/left/input/x",
+            "/user/hand/left/input/grip",
+            "/user/hand/left/input/thumbrest",
+            "/user/hand/left/input/nothing",
+            "/user/hand/left/input/thumbstick",
+        };
+        XrPath parentPaths[std::size(parentPathStrings)]{};
+        for (size_t index = 0; index < std::size(parentPathStrings) && XR_SUCCEEDED(result); ++index) {
+            result = xrStringToPath(instance, parentPathStrings[index], &parentPaths[index]);
+        }
+        if (XR_FAILED(result)) {
+            return failParent("parent-path input objects", result);
+        }
+        XrActionSuggestedBinding parentBindings[] = {
+            {clickAction, parentPaths[1]},
+            {squeezeAction, parentPaths[2]},
+            {buttonAction, parentPaths[3]},
+            {handAction, parentPaths[4]},
+            {restAction, parentPaths[5]},
+            {stickClickAction, parentPaths[7]},
+        };
+        XrInteractionProfileSuggestedBinding parentSuggestion{};
+        parentSuggestion.type = XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING;
+        parentSuggestion.interactionProfile = parentPaths[0];
+        parentSuggestion.countSuggestedBindings = static_cast<uint32_t>(std::size(parentBindings));
+        parentSuggestion.suggestedBindings = parentBindings;
+        result = xrSuggestInteractionProfileBindings(instance, &parentSuggestion);
+        if (XR_FAILED(result)) {
+            return failParent("suggest touch bindings by parent path", result);
+        }
+        parentBindings[0] = {handAction, parentPaths[1]};
+        result = xrSuggestInteractionProfileBindings(instance, &parentSuggestion);
+        if (XR_FAILED(result)) {
+            return failParent("pose suggested on a trigger", result);
+        }
+        parentBindings[0] = {clickAction, parentPaths[6]};
+        result = xrSuggestInteractionProfileBindings(instance, &parentSuggestion);
+        if (result != XR_ERROR_PATH_UNSUPPORTED) {
+            return failParent("suggestion naming no input of the profile", result);
+        }
+        result = XR_SUCCESS;
+        std::puts("PASS: Touch bindings may name an input's parent path");
+    }
+
     XrPath touchProfilePath = XR_NULL_PATH;
     result = xrStringToPath(
         instance, "/interaction_profiles/oculus/touch_controller", &touchProfilePath);
     XrPath squeezePath = XR_NULL_PATH;
     if (XR_SUCCEEDED(result)) {
         result = xrStringToPath(instance, "/user/hand/left/input/squeeze/value", &squeezePath);
+    }
+    XrPath squeezeParentPath = XR_NULL_PATH;
+    if (XR_SUCCEEDED(result)) {
+        result = xrStringToPath(instance, "/user/hand/left/input/squeeze", &squeezeParentPath);
     }
     XrPath gripPosePath = XR_NULL_PATH;
     if (XR_SUCCEEDED(result)) {
@@ -1114,7 +1221,7 @@ int main(int argc, char** argv) {
         result = xrStringToPath(instance, "/user/hand/left/output/haptic", &hapticPath);
     }
     const XrActionSuggestedBinding suggested[] = {
-        {grabAction, squeezePath},
+        {grabAction, squeezeParentPath},
         {poseAction, gripPosePath},
         {vibrateAction, hapticPath},
         {overlayGrabAction, squeezePath},

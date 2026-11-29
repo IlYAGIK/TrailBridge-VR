@@ -43,6 +43,8 @@ ID3D11Device* retainSessionDevice(XrSession session);
 void invalidatePathsForInstance(XrInstance instance);
 bool isKnownPath(XrPath path);
 bool pathStringEquals(XrPath path, const char* string);
+// Copies the path's string; false for an unknown path.
+bool copyPathString(XrPath path, char (&string)[XR_MAX_PATH_LENGTH]);
 bool isTopLevelUserPath(XrPath path);
 
 bool getActionForSpace(

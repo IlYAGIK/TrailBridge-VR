@@ -5,6 +5,7 @@
 #include <array>
 #include <algorithm>
 #include <cmath>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
@@ -275,6 +276,10 @@ struct TouchBindingRecord {
     uint64_t inputIdY = 0;
     uint32_t sourceGroup = 0;
     bool enabledAfterSync = false;
+    // Whether this binding's analog input counted as pressed at the last
+    // sync: the hysteresis of a boolean action is kept per input, so another
+    // input of the same action cannot hold it down.
+    bool analogPressed = false;
 };
 
 struct TouchSourceDefinition {
@@ -364,10 +369,33 @@ XrTime inputTimeNow() {
            static_cast<XrTime>((remainder * 1'000'000'000) / frequency.QuadPart);
 }
 
-const TouchSourceDefinition* findTouchSource(XrPath path) {
+const TouchSourceDefinition* findTouchSource(const char* path) {
     for (const TouchSourceDefinition& source : kTouchSources) {
-        if (basalt::pathStringEquals(path, source.path)) {
+        if (std::strcmp(path, source.path) == 0) {
             return &source;
+        }
+    }
+    return nullptr;
+}
+
+// The source at `path`, or for a parent path (kept as a bound source when the
+// path table had no room for its resolution) the first of its inputs; all of
+// an input's components share one localized name.
+const TouchSourceDefinition* findTouchSourceOrParent(XrPath path) {
+    char string[XR_MAX_PATH_LENGTH]{};
+    if (!basalt::copyPathString(path, string)) {
+        return nullptr;
+    }
+    if (const TouchSourceDefinition* source = findTouchSource(string)) {
+        return source;
+    }
+    char candidate[XR_MAX_PATH_LENGTH]{};
+    for (const char* component : {"/value", "/click", "/touch", "/pose"}) {
+        const int length = std::snprintf(candidate, sizeof(candidate), "%s%s", string, component);
+        if (length > 0 && static_cast<size_t>(length) < sizeof(candidate)) {
+            if (const TouchSourceDefinition* source = findTouchSource(candidate)) {
+                return source;
+            }
         }
     }
     return nullptr;
@@ -382,9 +410,12 @@ const InteractionProfileDefinition* findInteractionProfile(XrPath path) {
     return nullptr;
 }
 
-bool profileAllowsBinding(
+// The type of the profile's input at `bindingPath`; false when the profile
+// has no such input.
+bool profileComponentType(
     const InteractionProfileDefinition& profile,
-    XrPath bindingPath) {
+    const char* bindingPath,
+    XrActionType* type) {
     char fullPath[XR_MAX_PATH_LENGTH]{};
     for (size_t userIndex = 0; userIndex < profile.userPathCount; ++userIndex) {
         for (size_t componentIndex = 0;
@@ -400,12 +431,161 @@ bool profileAllowsBinding(
                 fullPath, sizeof(fullPath), "%s%s",
                 profile.userPaths[userIndex], component.subpath);
             if (length > 0 && static_cast<size_t>(length) < sizeof(fullPath) &&
-                basalt::pathStringEquals(bindingPath, fullPath)) {
+                std::strcmp(bindingPath, fullPath) == 0) {
+                *type = component.type;
                 return true;
             }
         }
     }
     return false;
+}
+
+// Whether `parentPath` names an input identifier of the profile, the parent
+// of its values: `<user path>/input/<identifier>` (or `/output/`) with an
+// input below it, such as `.../input/trigger/value` below `.../input/trigger`.
+// A top-level user path such as `/user/hand/left` names no input.
+bool profileHasInputBelow(
+    const InteractionProfileDefinition& profile,
+    const char* parentPath) {
+    bool identifierLevel = false;
+    for (size_t userIndex = 0; userIndex < profile.userPathCount && !identifierLevel; ++userIndex) {
+        const char* userPath = profile.userPaths[userIndex];
+        const size_t userLength = std::strlen(userPath);
+        if (std::strncmp(parentPath, userPath, userLength) != 0) {
+            continue;
+        }
+        const char* rest = parentPath + userLength;
+        for (const char* kind : {"/input/", "/output/"}) {
+            const size_t kindLength = std::strlen(kind);
+            if (std::strncmp(rest, kind, kindLength) == 0 && rest[kindLength] != '\0' &&
+                std::strchr(rest + kindLength, '/') == nullptr) {
+                identifierLevel = true;
+            }
+        }
+    }
+    if (!identifierLevel) {
+        return false;
+    }
+    const size_t parentLength = std::strlen(parentPath);
+    char fullPath[XR_MAX_PATH_LENGTH]{};
+    for (size_t userIndex = 0; userIndex < profile.userPathCount; ++userIndex) {
+        for (size_t componentIndex = 0;
+             componentIndex < profile.componentCount;
+             ++componentIndex) {
+            const ProfileComponentDefinition& component =
+                profile.components[componentIndex];
+            if (component.userMask != 0 &&
+                (component.userMask & (1u << userIndex)) == 0) {
+                continue;
+            }
+            const int length = std::snprintf(
+                fullPath, sizeof(fullPath), "%s%s",
+                profile.userPaths[userIndex], component.subpath);
+            if (length > 0 && static_cast<size_t>(length) > parentLength &&
+                std::strncmp(fullPath, parentPath, parentLength) == 0 &&
+                fullPath[parentLength] == '/') {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Whether an action of `actionType` can read an input of `inputType`:
+// booleans threshold scalars, floats read booleans as 0 or 1.
+bool actionReadsInput(XrActionType actionType, XrActionType inputType) {
+    switch (actionType) {
+    case XR_ACTION_TYPE_BOOLEAN_INPUT:
+    case XR_ACTION_TYPE_FLOAT_INPUT:
+        return inputType == XR_ACTION_TYPE_BOOLEAN_INPUT ||
+               inputType == XR_ACTION_TYPE_FLOAT_INPUT;
+    default:
+        return inputType == actionType;
+    }
+}
+
+enum class BindingResolution {
+    // `resolved` names the input the action reads.
+    kBound,
+    // A valid path of the profile with nothing of the action's type: the
+    // suggestion is accepted and this binding stays unbound.
+    kUnbound,
+    // No input of the profile: the suggestion is refused.
+    kInvalid,
+};
+
+// The input a suggested binding names. OpenXR 1.0 lets a suggestion name the
+// parent of an input's values (`.../input/trigger` instead of
+// `.../input/trigger/value`); the action's type then picks the component:
+// boolean takes `.../click`, else `.../value` thresholded, else `.../touch`
+// (an alternate binding the spec allows); float takes `.../value`, else
+// `.../click`; pose takes `.../pose`. A vector2 action names the parent of
+// `.../x` and `.../y`, which the profiles list as an input of its own; a
+// boolean on that parent (`.../input/thumbstick`) is its click. Unreal Engine
+// names trigger and grip clicks by their parent.
+BindingResolution resolveBindingPath(
+    const InteractionProfileDefinition& profile,
+    const char* bindingPath,
+    XrActionType actionType,
+    char (&resolved)[XR_MAX_PATH_LENGTH]) {
+    XrActionType inputType = XR_ACTION_TYPE_MAX_ENUM;
+    const bool isInput = profileComponentType(profile, bindingPath, &inputType);
+    if (isInput && actionReadsInput(actionType, inputType)) {
+        std::memcpy(resolved, bindingPath, std::strlen(bindingPath) + 1);
+        return BindingResolution::kBound;
+    }
+    static constexpr const char* kBooleanComponents[] = {"/click", "/value", "/touch"};
+    static constexpr const char* kFloatComponents[] = {"/value", "/click"};
+    static constexpr const char* kPoseComponents[] = {"/pose"};
+    const char* const* components = nullptr;
+    size_t componentCount = 0;
+    switch (actionType) {
+    case XR_ACTION_TYPE_BOOLEAN_INPUT:
+        components = kBooleanComponents;
+        componentCount = std::size(kBooleanComponents);
+        break;
+    case XR_ACTION_TYPE_FLOAT_INPUT:
+        components = kFloatComponents;
+        componentCount = std::size(kFloatComponents);
+        break;
+    case XR_ACTION_TYPE_POSE_INPUT:
+        components = kPoseComponents;
+        componentCount = std::size(kPoseComponents);
+        break;
+    default:
+        break;
+    }
+    char candidate[XR_MAX_PATH_LENGTH]{};
+    for (size_t index = 0; index < componentCount; ++index) {
+        const int length = std::snprintf(
+            candidate, sizeof(candidate), "%s%s", bindingPath, components[index]);
+        XrActionType candidateType = XR_ACTION_TYPE_MAX_ENUM;
+        if (length > 0 && static_cast<size_t>(length) < sizeof(candidate) &&
+            profileComponentType(profile, candidate, &candidateType) &&
+            actionReadsInput(actionType, candidateType)) {
+            std::memcpy(resolved, candidate, static_cast<size_t>(length) + 1);
+            return BindingResolution::kBound;
+        }
+    }
+    return isInput || profileHasInputBelow(profile, bindingPath)
+        ? BindingResolution::kUnbound
+        : BindingResolution::kInvalid;
+}
+
+// Input setup problems are written to the session log, a bounded number per
+// process, because a game whose bindings fail gets no hands and no buttons
+// and usually says nothing about it.
+constexpr LONG kMaxInputDiagnostics = 24;
+LONG gInputDiagnostics = 0;
+
+void inputDiagnostic(const char* format, ...) {
+    if (InterlockedIncrement(&gInputDiagnostics) > kMaxInputDiagnostics) {
+        return;
+    }
+    va_list arguments;
+    va_start(arguments, format);
+    std::vfprintf(stderr, format, arguments);
+    va_end(arguments);
 }
 
 int handForSubactionPath(XrPath path) {
@@ -652,7 +832,7 @@ void syncOneState(
     bool resolved = false;
     XrTime physicalChangeTime = state.lastChangeTime;
     for (size_t index = 0; index < gTouchBindingCount; ++index) {
-        const TouchBindingRecord& binding = gTouchBindings[index];
+        TouchBindingRecord& binding = gTouchBindings[index];
         if (!binding.enabledAfterSync || binding.action != action.handle ||
             (requestedHand >= 0 && binding.hand != static_cast<uint32_t>(requestedHand)) ||
             (requestedHand < 0 &&
@@ -687,8 +867,12 @@ void syncOneState(
         if (action.actionType == XR_ACTION_TYPE_BOOLEAN_INPUT) {
             const basalt::ControlButtonState* button =
                 findButton(snapshot, binding.inputIdX);
+            // Evaluating the same input again within one sync gives the same
+            // answer: a value that moves the latch is past both thresholds.
             const bool value = button != nullptr &&
-                basalt::controlButtonPressed(button->valueType, button->value);
+                basalt::controlButtonPressed(
+                    button->valueType, button->value, binding.analogPressed);
+            binding.analogPressed = value;
             state.booleanValue = state.booleanValue || value;
             if (button != nullptr) {
                 physicalChangeTime = (std::max)(physicalChangeTime,
@@ -759,7 +943,7 @@ void syncOneState(
 
 namespace basalt {
 
-XrResult XRAPI_CALL createActionSet(
+static XrResult createActionSetUnlogged(
     XrInstance instance,
     const XrActionSetCreateInfo* createInfo,
     XrActionSet* actionSet) {
@@ -823,6 +1007,20 @@ XrResult XRAPI_CALL createActionSet(
     return XR_SUCCESS;
 }
 
+XrResult XRAPI_CALL createActionSet(
+    XrInstance instance,
+    const XrActionSetCreateInfo* createInfo,
+    XrActionSet* actionSet) {
+    const XrResult result = createActionSetUnlogged(instance, createInfo, actionSet);
+    if (XR_FAILED(result) && createInfo != nullptr) {
+        char name[XR_MAX_ACTION_SET_NAME_SIZE + 1]{};
+        std::memcpy(name, createInfo->actionSetName, XR_MAX_ACTION_SET_NAME_SIZE);
+        inputDiagnostic("Basalt OpenXR: xrCreateActionSet '%s' failed: XrResult %d\n",
+                        name, result);
+    }
+    return result;
+}
+
 XrResult XRAPI_CALL destroyActionSet(XrActionSet actionSet) {
     if (actionSet == XR_NULL_HANDLE) {
         return XR_ERROR_HANDLE_INVALID;
@@ -844,7 +1042,7 @@ XrResult XRAPI_CALL destroyActionSet(XrActionSet actionSet) {
     return XR_SUCCESS;
 }
 
-XrResult XRAPI_CALL createAction(
+static XrResult createActionUnlogged(
     XrActionSet actionSet,
     const XrActionCreateInfo* createInfo,
     XrAction* action) {
@@ -946,6 +1144,22 @@ XrResult XRAPI_CALL createAction(
     return XR_SUCCESS;
 }
 
+XrResult XRAPI_CALL createAction(
+    XrActionSet actionSet,
+    const XrActionCreateInfo* createInfo,
+    XrAction* action) {
+    const XrResult result = createActionUnlogged(actionSet, createInfo, action);
+    if (XR_FAILED(result) && createInfo != nullptr) {
+        char name[XR_MAX_ACTION_NAME_SIZE + 1]{};
+        std::memcpy(name, createInfo->actionName, XR_MAX_ACTION_NAME_SIZE);
+        inputDiagnostic("Basalt OpenXR: xrCreateAction '%s' (type %d, %u subaction path(s)) "
+                        "failed: XrResult %d\n",
+                        name, static_cast<int>(createInfo->actionType),
+                        createInfo->countSubactionPaths, result);
+    }
+    return result;
+}
+
 XrResult XRAPI_CALL destroyAction(XrAction action) {
     if (action == XR_NULL_HANDLE) {
         return XR_ERROR_HANDLE_INVALID;
@@ -974,15 +1188,21 @@ XrResult XRAPI_CALL suggestInteractionProfileBindings(
         suggestedBindings->suggestedBindings == nullptr) {
         return XR_ERROR_VALIDATION_FAILURE;
     }
-    if (!isKnownPath(suggestedBindings->interactionProfile)) {
+    char profileString[XR_MAX_PATH_LENGTH]{};
+    if (!copyPathString(suggestedBindings->interactionProfile, profileString)) {
         return XR_ERROR_PATH_INVALID;
     }
     const InteractionProfileDefinition* profile =
         findInteractionProfile(suggestedBindings->interactionProfile);
     if (profile == nullptr) {
+        inputDiagnostic(
+            "Basalt OpenXR: suggested bindings for %s refused: not an interaction "
+            "profile this runtime knows\n", profileString);
         return XR_ERROR_PATH_UNSUPPORTED;
     }
 
+    // Each binding's action type, which picks the input a parent path names.
+    std::array<XrActionType, kMaxTouchBindings> actionTypes{};
     AcquireSRWLockShared(&gInputLock);
     XrResult result = XR_SUCCESS;
     for (uint32_t index = 0;
@@ -992,17 +1212,36 @@ XrResult XRAPI_CALL suggestInteractionProfileBindings(
             suggestedBindings->suggestedBindings[index];
         const ActionRecord* action = findActionLocked(binding.action);
         if (action == nullptr) {
+            inputDiagnostic(
+                "Basalt OpenXR: suggested bindings for %s refused: binding %u names "
+                "an action that does not exist\n", profileString, index);
             result = XR_ERROR_HANDLE_INVALID;
             break;
         }
         const ActionSetRecord* actionSet = findActionSetLocked(action->actionSet);
         if (actionSet != nullptr && actionSet->attached) {
+            inputDiagnostic(
+                "Basalt OpenXR: suggested bindings for %s refused: action set of "
+                "'%s' is already attached\n", profileString, action->name);
             result = XR_ERROR_ACTIONSETS_ALREADY_ATTACHED;
             break;
         }
-        if (!isKnownPath(binding.binding)) {
+        if (index < kMaxTouchBindings) {
+            actionTypes[index] = action->actionType;
+        }
+        char bindingString[XR_MAX_PATH_LENGTH]{};
+        char resolved[XR_MAX_PATH_LENGTH]{};
+        if (!copyPathString(binding.binding, bindingString)) {
+            inputDiagnostic(
+                "Basalt OpenXR: suggested bindings for %s refused: action '%s' "
+                "names an unknown path\n", profileString, action->name);
             result = XR_ERROR_PATH_INVALID;
-        } else if (!profileAllowsBinding(*profile, binding.binding)) {
+        } else if (resolveBindingPath(*profile, bindingString, action->actionType, resolved) ==
+                   BindingResolution::kInvalid) {
+            inputDiagnostic(
+                "Basalt OpenXR: suggested bindings for %s refused: %s (action '%s') "
+                "is not an input of that profile\n",
+                profileString, bindingString, action->name);
             result = XR_ERROR_PATH_UNSUPPORTED;
         }
     }
@@ -1028,20 +1267,63 @@ XrResult XRAPI_CALL suggestInteractionProfileBindings(
         return result;
     }
     if (suggestedBindings->countSuggestedBindings > kMaxTouchBindings) {
+        inputDiagnostic(
+            "Basalt OpenXR: suggested bindings for %s refused: %u bindings, at most "
+            "%zu are supported\n",
+            profileString, suggestedBindings->countSuggestedBindings, kMaxTouchBindings);
         return XR_ERROR_LIMIT_REACHED;
     }
 
     std::array<TouchBindingRecord, kMaxTouchBindings> replacements{};
+    uint32_t parentPaths = 0;
+    uint32_t unboundPaths = 0;
     for (uint32_t index = 0; index < suggestedBindings->countSuggestedBindings; ++index) {
         const XrActionSuggestedBinding& suggestion =
             suggestedBindings->suggestedBindings[index];
-        const TouchSourceDefinition* source = findTouchSource(suggestion.binding);
-        if (source == nullptr) {
+        char bindingString[XR_MAX_PATH_LENGTH]{};
+        char resolved[XR_MAX_PATH_LENGTH]{};
+        if (!copyPathString(suggestion.binding, bindingString)) {
+            return XR_ERROR_PATH_INVALID;
+        }
+        const BindingResolution resolution =
+            resolveBindingPath(*profile, bindingString, actionTypes[index], resolved);
+        if (resolution == BindingResolution::kInvalid) {
             return XR_ERROR_PATH_UNSUPPORTED;
+        }
+        const TouchSourceDefinition* source =
+            resolution == BindingResolution::kBound ? findTouchSource(resolved) : nullptr;
+        if (source == nullptr) {
+            // Valid for the profile, but nothing here for this action: the
+            // binding is kept unbound, which no state or bound-source query
+            // reports (`bindingCompatible`, `hand`).
+            ++unboundPaths;
+            inputDiagnostic(
+                "Basalt OpenXR: %s has no input for action of type %d; that binding "
+                "stays unbound\n", bindingString, static_cast<int>(actionTypes[index]));
+            replacements[index] = {
+                suggestion.action, suggestion.binding, UINT32_MAX,
+                BindingKind::kUnknown, 0, 0, 0, false,
+            };
+            continue;
+        }
+        // A parent path is reported as the input it resolved to, as bound
+        // sources and their localized names are.
+        XrPath sourcePath = suggestion.binding;
+        if (std::strcmp(resolved, bindingString) != 0) {
+            ++parentPaths;
+            const XrResult interned = stringToPath(instance, resolved, &sourcePath);
+            if (XR_FAILED(interned)) {
+                // The path table is full: keep the binding, reported by the
+                // path the game named.
+                inputDiagnostic(
+                    "Basalt OpenXR: %s could not be interned (XrResult %d); binding it "
+                    "under %s\n", resolved, interned, bindingString);
+                sourcePath = suggestion.binding;
+            }
         }
         replacements[index] = {
             suggestion.action,
-            suggestion.binding,
+            sourcePath,
             source->hand,
             source->kind,
             source->inputIdX,
@@ -1071,10 +1353,21 @@ XrResult XRAPI_CALL suggestInteractionProfileBindings(
         gTouchProfilePath = suggestedBindings->interactionProfile;
     }
     ReleaseSRWLockExclusive(&gInputLock);
+    if (XR_SUCCEEDED(result)) {
+        static LONG loggedTouchBindings = 0;
+        if (InterlockedIncrement(&loggedTouchBindings) <= 4) {
+            std::fprintf(
+                stderr,
+                "Basalt OpenXR: bound %u suggested Quest Touch binding(s), %u of them "
+                "through a parent path; %u left unbound\n",
+                suggestedBindings->countSuggestedBindings - unboundPaths, parentPaths,
+                unboundPaths);
+        }
+    }
     return result;
 }
 
-XrResult XRAPI_CALL attachSessionActionSets(
+static XrResult attachSessionActionSetsUnlogged(
     XrSession session,
     const XrSessionActionSetsAttachInfo* attachInfo) {
     if (!isValidSession(session)) {
@@ -1125,6 +1418,28 @@ XrResult XRAPI_CALL attachSessionActionSets(
     return XR_SUCCESS;
 }
 
+XrResult XRAPI_CALL attachSessionActionSets(
+    XrSession session,
+    const XrSessionActionSetsAttachInfo* attachInfo) {
+    const XrResult result = attachSessionActionSetsUnlogged(session, attachInfo);
+    const uint32_t sets = attachInfo == nullptr ? 0 : attachInfo->countActionSets;
+    if (XR_FAILED(result)) {
+        inputDiagnostic("Basalt OpenXR: xrAttachSessionActionSets with %u action set(s) "
+                        "failed: XrResult %d\n", sets, result);
+    } else {
+        AcquireSRWLockShared(&gInputLock);
+        const uint32_t touchBindings = static_cast<uint32_t>(gTouchBindingCount);
+        ReleaseSRWLockShared(&gInputLock);
+        static LONG loggedAttach = 0;
+        if (InterlockedIncrement(&loggedAttach) <= 4) {
+            std::fprintf(stderr,
+                         "Basalt OpenXR: attached %u action set(s); %u Quest Touch "
+                         "binding(s) suggested\n", sets, touchBindings);
+        }
+    }
+    return result;
+}
+
 XrResult XRAPI_CALL getCurrentInteractionProfile(
     XrSession session,
     XrPath topLevelUserPath,
@@ -1157,7 +1472,7 @@ XrResult XRAPI_CALL getCurrentInteractionProfile(
     return XR_SUCCESS;
 }
 
-XrResult XRAPI_CALL syncActions(
+static XrResult syncActionsUnlogged(
     XrSession session,
     const XrActionsSyncInfo* syncInfo) {
     if (!isValidSession(session)) {
@@ -1290,6 +1605,28 @@ XrResult XRAPI_CALL syncActions(
         queueInteractionProfileChanged(session);
     }
     return focused ? XR_SUCCESS : XR_SESSION_NOT_FOCUSED;
+}
+
+XrResult XRAPI_CALL syncActions(
+    XrSession session,
+    const XrActionsSyncInfo* syncInfo) {
+    const XrResult result = syncActionsUnlogged(session, syncInfo);
+    if (XR_FAILED(result)) {
+        // Each distinct failure once, so one that repeats every frame, or two
+        // that alternate, cost a line each and leave the shared budget alone.
+        static LONG loggedCodes[4]{};
+        for (LONG& logged : loggedCodes) {
+            const LONG previous = InterlockedCompareExchange(&logged, result, 0);
+            if (previous == result) {
+                break;
+            }
+            if (previous == 0) {
+                std::fprintf(stderr, "Basalt OpenXR: xrSyncActions failed: XrResult %d\n", result);
+                break;
+            }
+        }
+    }
+    return result;
 }
 
 XrResult XRAPI_CALL getActionStateBoolean(
@@ -1520,7 +1857,7 @@ XrResult XRAPI_CALL getInputSourceLocalizedName(
     if (!isKnownPath(getInfo->sourcePath)) {
         return XR_ERROR_PATH_INVALID;
     }
-    const TouchSourceDefinition* source = findTouchSource(getInfo->sourcePath);
+    const TouchSourceDefinition* source = findTouchSourceOrParent(getInfo->sourcePath);
 
     AcquireSRWLockShared(&gInputLock);
     const bool attached = gAttachedSession == session;

@@ -165,6 +165,16 @@ bool isKnownPath(XrPath path) {
     return known;
 }
 
+bool copyPathString(XrPath path, char (&string)[XR_MAX_PATH_LENGTH]) {
+    AcquireSRWLockShared(&gPathLock);
+    const PathRecord* record = findAtomLocked(path);
+    if (record != nullptr) {
+        std::memcpy(string, record->string, sizeof(string));
+    }
+    ReleaseSRWLockShared(&gPathLock);
+    return record != nullptr;
+}
+
 bool pathStringEquals(XrPath path, const char* string) {
     AcquireSRWLockShared(&gPathLock);
     const PathRecord* record = findAtomLocked(path);

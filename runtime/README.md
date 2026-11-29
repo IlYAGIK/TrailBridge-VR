@@ -28,7 +28,10 @@ Sessions authenticated to the native `RuntimeLink` progress through `VISIBLE`/`F
 
 The `hello_xr` initialization surface is now implemented: bounded instance-scoped path atoms
 (`xrStringToPath`/`xrPathToString`), action sets and typed actions with spec name validation,
-exact suggested-binding allowlist validation for all nine OpenXR 1.0 core interaction profiles,
+suggested-binding allowlist validation for all nine OpenXR 1.0 core interaction profiles (a
+binding may name an input's parent path, such as `.../input/trigger`, and resolves by action
+type as OpenXR 1.0 specifies; Unreal Engine names trigger and grip clicks this way), session-log
+lines for refused suggestions and failed action, attach and sync calls,
 localized resolved-source names, interaction-profile change events, core action-set priority,
 one-shot session attachment with post-attach immutability, action spaces,
 `xrResultToString`/`xrStructureTypeToString`, and

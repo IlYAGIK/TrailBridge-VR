@@ -100,6 +100,17 @@ inline bool controlButtonPressed(uint32_t valueType, float value) {
     return valueType == 0 ? value != 0.0f : value >= 0.5f;
 }
 
+// The same for a boolean action that reads an analog value, with the
+// hysteresis OpenXR asks for: pressed from 0.55, and once pressed released
+// below 0.45, so a trigger or grip held near half travel does not flicker
+// between grab and drop.
+inline bool controlButtonPressed(uint32_t valueType, float value, bool wasPressed) {
+    if (valueType == 0) {
+        return value != 0.0f;
+    }
+    return wasPressed ? value >= 0.45f : value >= 0.55f;
+}
+
 struct ControlInputSnapshot {
     ControlControllerState controllers[2];
     uint32_t buttonCount;
