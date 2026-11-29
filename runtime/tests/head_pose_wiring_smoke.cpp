@@ -107,8 +107,9 @@ bool isValidSession(XrSession value) { return value == session; }
 bool isValidInstance(XrInstance value) { return value == instance; }
 bool isDisplayRefreshRateExtensionEnabled(XrInstance) { return false; }
 bool getSwapchainSubmitState(XrSwapchain, XrSession* s, uint32_t* w, uint32_t* h,
-                            uint32_t* a, bool* released, uint32_t* index) {
-    *s = session; *w = *h = 64; *a = 1; *released = true; *index = 0; return true;
+                            uint32_t* a, bool* exportable, bool* released, uint32_t* index) {
+    *s = session; *w = *h = 64; *a = 1; *exportable = true; *released = true; *index = 0;
+    return true;
 }
 bool prepareSwapchainViewForExport(ID3D11DeviceContext*, ControlFrameView*) { return true; }
 bool isKnownPath(XrPath) { return false; }

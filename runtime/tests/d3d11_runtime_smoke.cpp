@@ -2311,9 +2311,11 @@ int main(int argc, char** argv) {
             session, formatCount, &formatCount, formats.data());
     }
     // Both layouts reach the native compositor. Preserve BGRA preference.
+    // BC1 comes last: quad layers only, for OpenComposite's overlays.
     const std::vector<int64_t> expectedFormats = {
         DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB,
         DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
+        DXGI_FORMAT_BC1_UNORM, DXGI_FORMAT_BC1_UNORM_SRGB,
     };
     if (XR_FAILED(result) || formats != expectedFormats) {
         xrDestroySession(session);
@@ -3126,6 +3128,242 @@ int main(int argc, char** argv) {
         }
     }
     std::puts("PASS: quad layers are validated and accepted alongside projection");
+
+    // OpenComposite copies an overlay texture into a swapchain of the
+    // texture's own format and mip count: The Thrill of the Fight hands it a
+    // 2048x2048 BC1_UNORM_SRGB texture with a full chain. It asks for its
+    // usual usage flags, makes a render-target view on each image (drawn into
+    // only for flipped overlays with invertUsingShaders, which is off) and
+    // copies level 0 in. For both BC1 formats, with one level or a chain, the
+    // images keep the format and levels and are sampled-only and never
+    // exported. The copied blocks arrive unchanged, a quad layer accepts the
+    // swapchain and a projection view does not.
+    {
+        XrSwapchainCreateInfo bc1Info = swapchainInfo;
+        bc1Info.usageFlags = XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT |
+            XR_SWAPCHAIN_USAGE_SAMPLED_BIT | XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
+        bc1Info.width = 64;
+        bc1Info.height = 64;
+        bc1Info.arraySize = 1;
+        const char* step = "BC1 swapchains";
+        XrSwapchain bc1Swapchain = XR_NULL_HANDLE;
+        std::vector<XrSwapchainImageD3D11KHR> bc1Images;
+        const struct {
+            DXGI_FORMAT format;
+            uint32_t mipCount;
+        } bc1Variants[] = {
+            {DXGI_FORMAT_BC1_UNORM, 1},
+            {DXGI_FORMAT_BC1_UNORM, 7},
+            {DXGI_FORMAT_BC1_UNORM_SRGB, 1},
+            {DXGI_FORMAT_BC1_UNORM_SRGB, 7},  // kept for the overlay steps below
+        };
+        // Each variant gets level 0 of a patterned overlay copied in as
+        // OpenComposite does, read back block for block.
+        constexpr UINT kBc1RowPitch = 64 / 4 * 8;  // 16 blocks of 8 bytes
+        constexpr UINT kBc1Rows = 64 / 4;
+        std::vector<uint8_t> blocks(kBc1RowPitch * kBc1Rows);
+        for (size_t index = 0; index < blocks.size(); ++index) {
+            blocks[index] = static_cast<uint8_t>(index * 37 + 11);
+        }
+        for (const auto& variant : bc1Variants) {
+            if (XR_FAILED(result)) {
+                break;
+            }
+            if (bc1Swapchain != XR_NULL_HANDLE) {
+                xrDestroySwapchain(bc1Swapchain);
+                bc1Swapchain = XR_NULL_HANDLE;
+            }
+            bc1Info.format = variant.format;
+            bc1Info.mipCount = variant.mipCount;
+            step = "xrCreateSwapchain(BC1 overlay)";
+            result = xrCreateSwapchain(session, &bc1Info, &bc1Swapchain);
+            uint32_t bc1ImageCount = 0;
+            if (XR_SUCCEEDED(result)) {
+                step = "xrEnumerateSwapchainImages(BC1)";
+                result = xrEnumerateSwapchainImages(bc1Swapchain, 0, &bc1ImageCount, nullptr);
+            }
+            bc1Images.assign(bc1ImageCount, XrSwapchainImageD3D11KHR{});
+            for (auto& image : bc1Images) {
+                image.type = XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR;
+            }
+            if (XR_SUCCEEDED(result) && bc1ImageCount > 0) {
+                result = xrEnumerateSwapchainImages(
+                    bc1Swapchain, bc1ImageCount, &bc1ImageCount,
+                    reinterpret_cast<XrSwapchainImageBaseHeader*>(bc1Images.data()));
+            }
+            if (XR_SUCCEEDED(result)) {
+                step = "BC1 images keep format and levels, sampled-only, with a render-target view";
+                for (const auto& image : bc1Images) {
+                    D3D11_TEXTURE2D_DESC description{};
+                    if (image.texture != nullptr) {
+                        image.texture->GetDesc(&description);
+                    }
+                    D3D11_RENDER_TARGET_VIEW_DESC viewDescription{};
+                    viewDescription.Format = variant.format;
+                    viewDescription.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+                    ID3D11RenderTargetView* view = nullptr;
+                    const HRESULT viewResult = image.texture == nullptr ? E_POINTER
+                        : device->CreateRenderTargetView(image.texture, &viewDescription, &view);
+                    release(view);
+                    if (description.Format != variant.format ||
+                        description.MipLevels != variant.mipCount ||
+                        description.BindFlags != D3D11_BIND_SHADER_RESOURCE ||
+                        (description.MiscFlags & D3D11_RESOURCE_MISC_SHARED_NTHANDLE) != 0 ||
+                        FAILED(viewResult)) {
+                        result = XR_ERROR_RUNTIME_FAILURE;
+                    }
+                }
+            }
+
+            ID3D11Texture2D* overlaySource = nullptr;
+            ID3D11Texture2D* readback = nullptr;
+            if (XR_SUCCEEDED(result)) {
+                step = "BC1 overlay source and readback textures";
+                D3D11_TEXTURE2D_DESC sourceDescription{};
+                sourceDescription.Width = 64;
+                sourceDescription.Height = 64;
+                sourceDescription.MipLevels = 1;
+                sourceDescription.ArraySize = 1;
+                sourceDescription.Format = variant.format;
+                sourceDescription.SampleDesc.Count = 1;
+                sourceDescription.Usage = D3D11_USAGE_DEFAULT;
+                sourceDescription.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                const D3D11_SUBRESOURCE_DATA initial{blocks.data(), kBc1RowPitch, 0};
+                D3D11_TEXTURE2D_DESC readbackDescription = sourceDescription;
+                readbackDescription.Usage = D3D11_USAGE_STAGING;
+                readbackDescription.BindFlags = 0;
+                readbackDescription.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+                if (FAILED(device->CreateTexture2D(&sourceDescription, &initial, &overlaySource)) ||
+                    FAILED(device->CreateTexture2D(&readbackDescription, nullptr, &readback))) {
+                    result = XR_ERROR_RUNTIME_FAILURE;
+                }
+            }
+            uint32_t bc1Index = UINT32_MAX;
+            if (XR_SUCCEEDED(result)) {
+                step = "BC1 acquire/copy/release";
+                result = xrAcquireSwapchainImage(bc1Swapchain, &acquireInfo, &bc1Index);
+            }
+            if (XR_SUCCEEDED(result)) {
+                result = xrWaitSwapchainImage(bc1Swapchain, &waitInfo);
+            }
+            if (XR_SUCCEEDED(result) && bc1Index >= bc1Images.size()) {
+                result = XR_ERROR_RUNTIME_FAILURE;
+            }
+            if (XR_SUCCEEDED(result)) {
+                const D3D11_BOX box{0, 0, 0, 64, 64, 1};
+                context->CopySubresourceRegion(
+                    bc1Images[bc1Index].texture, 0, 0, 0, 0, overlaySource, 0, &box);
+                context->CopySubresourceRegion(
+                    readback, 0, 0, 0, 0, bc1Images[bc1Index].texture, 0, nullptr);
+                result = xrReleaseSwapchainImage(bc1Swapchain, &releaseInfo);
+            }
+            if (XR_SUCCEEDED(result)) {
+                step = "BC1 blocks copied into the swapchain image unchanged";
+                D3D11_MAPPED_SUBRESOURCE mapped{};
+                const bool mappedOk =
+                    SUCCEEDED(context->Map(readback, 0, D3D11_MAP_READ, 0, &mapped));
+                bool same = mappedOk && mapped.pData != nullptr;
+                for (UINT row = 0; same && row < kBc1Rows; ++row) {
+                    same = std::memcmp(
+                        static_cast<const uint8_t*>(mapped.pData) + row * mapped.RowPitch,
+                        blocks.data() + row * kBc1RowPitch, kBc1RowPitch) == 0;
+                }
+                if (mappedOk) {
+                    context->Unmap(readback, 0);
+                }
+                if (!same) {
+                    result = XR_ERROR_RUNTIME_FAILURE;
+                }
+            }
+            release(readback);
+            release(overlaySource);
+        }
+
+        // Quad-only frame with the BC1 overlay, then a projection view that
+        // names it, which must be rejected before anything reaches the daemon.
+        const XrSwapchainSubImage savedView = projectionViews[0].subImage;
+        const XrRect2Di bc1Rect{{0, 0}, {64, 64}};
+        struct Bc1Frame {
+            const char* name;
+            uint32_t layerCount;
+            const XrCompositionLayerBaseHeader* layer;
+            XrResult expected;
+        };
+        const Bc1Frame bc1Frames[] = {
+            {"BC1 quad layer accepted", 1,
+             reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quadLayer), XR_SUCCESS},
+            {"BC1 projection view rejected", 1,
+             reinterpret_cast<const XrCompositionLayerBaseHeader*>(&projectionLayer),
+             XR_ERROR_LAYER_INVALID},
+        };
+        quadLayer.subImage.swapchain = bc1Swapchain;
+        quadLayer.subImage.imageRect = bc1Rect;
+        quadLayer.subImage.imageArrayIndex = 0;
+        projectionViews[0].subImage.swapchain = bc1Swapchain;
+        projectionViews[0].subImage.imageRect = bc1Rect;
+        projectionViews[0].subImage.imageArrayIndex = 0;
+        for (const Bc1Frame& frame : bc1Frames) {
+            if (XR_FAILED(result)) {
+                break;
+            }
+            step = frame.name;
+            result = xrWaitFrame(session, nullptr, &layerFrameState);
+            if (XR_SUCCEEDED(result)) {
+                result = xrBeginFrame(session, nullptr);
+            }
+            frameEndInfo.displayTime = layerFrameState.predictedDisplayTime;
+            submittedLayers[0] = frame.layer;
+            frameEndInfo.layerCount = frame.layerCount;
+            frameEndInfo.layers = submittedLayers;
+            if (XR_SUCCEEDED(result)) {
+                result = xrEndFrame(session, &frameEndInfo);
+                if (result != frame.expected) {
+                    result = XR_SUCCEEDED(result) ? XR_ERROR_RUNTIME_FAILURE : result;
+                    break;
+                }
+                if (XR_FAILED(result)) {
+                    frameEndInfo.layerCount = 0;
+                    frameEndInfo.layers = nullptr;
+                    result = xrEndFrame(session, &frameEndInfo);
+                }
+            }
+        }
+        projectionViews[0].subImage = savedView;
+        quadLayer.subImage = savedView;
+
+        // No unordered access on a block-compressed image.
+        if (XR_SUCCEEDED(result)) {
+            step = "xrCreateSwapchain(BC1 with unordered access)";
+            XrSwapchainCreateInfo uavInfo = bc1Info;
+            uavInfo.usageFlags |= XR_SWAPCHAIN_USAGE_UNORDERED_ACCESS_BIT;
+            XrSwapchain uavSwapchain = XR_NULL_HANDLE;
+            const XrResult uav = xrCreateSwapchain(session, &uavInfo, &uavSwapchain);
+            if (uavSwapchain != XR_NULL_HANDLE) {
+                xrDestroySwapchain(uavSwapchain);
+            }
+            result = uav == XR_ERROR_FEATURE_UNSUPPORTED ? XR_SUCCESS
+                : XR_SUCCEEDED(uav) ? XR_ERROR_RUNTIME_FAILURE : uav;
+        }
+        if (bc1Swapchain != XR_NULL_HANDLE) {
+            const XrResult destroyed = xrDestroySwapchain(bc1Swapchain);
+            if (XR_SUCCEEDED(result) && XR_FAILED(destroyed)) {
+                step = "xrDestroySwapchain(BC1)";
+                result = destroyed;
+            }
+        }
+        if (XR_FAILED(result)) {
+            xrDestroySwapchain(secondSwapchain);
+            xrDestroySwapchain(swapchain);
+            xrDestroySession(session);
+            release(context);
+            release(device);
+            xrDestroyInstance(instance);
+            return fail(step, result);
+        }
+    }
+    std::puts(
+        "PASS: BC1 overlay swapchains are created and copied into, "
+        "and only quad layers accept them");
 
     // Wait and release apply to the oldest acquired image, not the lowest
     // index. Two full cycles move the round-robin cursor to image 2, so the

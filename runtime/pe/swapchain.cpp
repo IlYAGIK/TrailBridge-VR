@@ -28,6 +28,18 @@ constexpr std::array<DXGI_FORMAT, 4> kSupportedFormats = {
     DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
 };
 
+// OpenComposite copies an OpenVR overlay texture into a swapchain of the
+// texture's own format, and a Unity game can hand it a BC1 (DXT1) texture:
+// The Thrill of the Fight shows a 2048x2048 BC1_UNORM_SRGB overlay. BC1 is
+// the only block-compressed format OpenComposite knows. Such an image can be
+// neither a render target nor an IOSurface, so these swapchains are for
+// sampling and copying only, are never exported, and may appear in quad
+// layers alone, which the compositor does not show yet.
+constexpr std::array<DXGI_FORMAT, 2> kQuadOnlyFormats = {
+    DXGI_FORMAT_BC1_UNORM,
+    DXGI_FORMAT_BC1_UNORM_SRGB,
+};
+
 enum class ImageState {
     Available,
     Acquired,
@@ -56,6 +68,9 @@ struct SwapchainRecord {
     uint32_t height = 0;
     uint32_t arraySize = 0;
     uint32_t mipCount = 1;
+    // False for a quad-only format: the images have no IOSurface and the
+    // daemon never learns about the swapchain.
+    bool exportable = true;
     bool everReleased = false;
     uint32_t lastReleasedIndex = 0;
 };
@@ -90,6 +105,15 @@ bool isSupportedFormat(int64_t format) {
     const DXGI_FORMAT normalized = normalizeFormat(format);
     for (DXGI_FORMAT supported : kSupportedFormats) {
         if (normalized == supported) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool isQuadOnlyFormat(int64_t format) {
+    for (DXGI_FORMAT quadOnly : kQuadOnlyFormats) {
+        if (format == static_cast<int64_t>(quadOnly)) {
             return true;
         }
     }
@@ -174,18 +198,24 @@ XrResult XRAPI_CALL enumerateSwapchainFormats(
         return XR_ERROR_VALIDATION_FAILURE;
     }
 
-    *formatCountOutput = static_cast<uint32_t>(kSupportedFormats.size());
+    // Quad-only formats come last, after every format a game can render into.
+    constexpr size_t kFormatCount = kSupportedFormats.size() + kQuadOnlyFormats.size();
+    *formatCountOutput = static_cast<uint32_t>(kFormatCount);
     if (formatCapacityInput == 0) {
         return XR_SUCCESS;
     }
     if (formats == nullptr) {
         return XR_ERROR_VALIDATION_FAILURE;
     }
-    if (formatCapacityInput < kSupportedFormats.size()) {
+    if (formatCapacityInput < kFormatCount) {
         return XR_ERROR_SIZE_INSUFFICIENT;
     }
-    for (size_t index = 0; index < kSupportedFormats.size(); ++index) {
-        formats[index] = static_cast<int64_t>(kSupportedFormats[index]);
+    size_t index = 0;
+    for (DXGI_FORMAT format : kSupportedFormats) {
+        formats[index++] = static_cast<int64_t>(format);
+    }
+    for (DXGI_FORMAT format : kQuadOnlyFormats) {
+        formats[index++] = static_cast<int64_t>(format);
     }
     return XR_SUCCESS;
 }
@@ -212,11 +242,16 @@ XrResult XRAPI_CALL createSwapchain(
         createInfo->sampleCount != 1) {
         return XR_ERROR_VALIDATION_FAILURE;
     }
-    if (!isSupportedFormat(createInfo->format)) {
+    const bool quadOnly = isQuadOnlyFormat(createInfo->format);
+    if (!quadOnly && !isSupportedFormat(createInfo->format)) {
         return XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED;
     }
     if ((createInfo->usageFlags & XR_SWAPCHAIN_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0) {
         return XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED;
+    }
+    if (quadOnly &&
+        (createInfo->usageFlags & XR_SWAPCHAIN_USAGE_UNORDERED_ACCESS_BIT) != 0) {
+        return XR_ERROR_FEATURE_UNSUPPORTED;
     }
 
     ID3D11Device* device = retainSessionDevice(session);
@@ -235,12 +270,21 @@ XrResult XRAPI_CALL createSwapchain(
     description.Format = normalizeFormat(createInfo->format);
     description.SampleDesc.Count = createInfo->sampleCount;
     description.Usage = D3D11_USAGE_DEFAULT;
-    description.BindFlags = bindFlagsForUsage(createInfo->usageFlags);
+    // OpenComposite asks for colour-attachment use on every overlay swapchain
+    // and makes a render-target view it draws into only for flipped overlays
+    // with invertUsingShaders, which TrailBridge's opencomposite.ini leaves
+    // off. Refusing the flag (XR_ERROR_FEATURE_UNSUPPORTED) would stop the
+    // game, and DXMT creates that view on a sampled-only texture, so a
+    // quad-only image is deliberately bound for sampling alone.
+    description.BindFlags = quadOnly
+        ? D3D11_BIND_SHADER_RESOURCE : bindFlagsForUsage(createInfo->usageFlags);
     // A simple swapchain image is exported directly. A texture array cannot
     // be IOSurface-backed, so it remains private and receives per-slice
-    // export textures below.
-    const bool exportsCopies = createInfo->arraySize > 1 || createInfo->mipCount > 1;
-    description.MiscFlags = exportsCopies ? 0 : D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
+    // export textures below. A quad-only image is never exported.
+    const bool exportsCopies =
+        !quadOnly && (createInfo->arraySize > 1 || createInfo->mipCount > 1);
+    description.MiscFlags = quadOnly || exportsCopies
+        ? 0 : D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
 
     std::array<ID3D11Texture2D*, kSwapchainImageCount> textures{};
     std::array<
@@ -312,12 +356,13 @@ XrResult XRAPI_CALL createSwapchain(
     available->height = createInfo->height;
     available->arraySize = createInfo->arraySize;
     available->mipCount = createInfo->mipCount;
+    available->exportable = !quadOnly;
     available->everReleased = false;
     available->lastReleasedIndex = 0;
     *swapchain = available->handle;
     ReleaseSRWLockExclusive(&gSwapchainLock);
 
-    if (controlActive(session)) {
+    if (!quadOnly && controlActive(session)) {
         std::array<uint32_t, kSwapchainImageCount * kMaxArraySize> iosurfaceIds{};
         bool allBacked = true;
         for (uint32_t image = 0; image < kSwapchainImageCount; ++image) {
@@ -361,6 +406,7 @@ XrResult XRAPI_CALL destroySwapchain(XrSwapchain swapchain) {
     }
     textures = record->textures;
     exportTextures = record->exportTextures;
+    const bool exportable = record->exportable;
     record->textures.fill(nullptr);
     for (auto& image : record->exportTextures) {
         image.fill(nullptr);
@@ -368,8 +414,11 @@ XrResult XRAPI_CALL destroySwapchain(XrSwapchain swapchain) {
     *record = {};
     ReleaseSRWLockExclusive(&gSwapchainLock);
     // The daemon holds IOSurface retains until this ack (or disconnect), so
-    // the textures may only be released afterwards.
-    controlUnregisterSwapchain(swapchain);
+    // the textures may only be released afterwards. It never learned about a
+    // quad-only swapchain.
+    if (exportable) {
+        controlUnregisterSwapchain(swapchain);
+    }
     releaseTextures(textures);
     releaseExportTextures(exportTextures);
     return XR_SUCCESS;
@@ -516,6 +565,7 @@ bool getSwapchainSubmitState(
     uint32_t* width,
     uint32_t* height,
     uint32_t* arraySize,
+    bool* exportable,
     bool* hasReleasedImage,
     uint32_t* lastReleasedIndex) {
     if (swapchain == XR_NULL_HANDLE) {
@@ -535,6 +585,9 @@ bool getSwapchainSubmitState(
         }
         if (arraySize != nullptr) {
             *arraySize = record->arraySize;
+        }
+        if (exportable != nullptr) {
+            *exportable = record->exportable;
         }
         if (hasReleasedImage != nullptr) {
             *hasReleasedImage = record->everReleased;
@@ -558,7 +611,8 @@ bool prepareSwapchainViewForExport(
         reinterpret_cast<XrSwapchain>(static_cast<uintptr_t>(view->swapchainId));
     AcquireSRWLockShared(&gSwapchainLock);
     const SwapchainRecord* record = findSwapchainLocked(swapchain);
-    if (record == nullptr || view->imageArrayIndex >= record->arraySize) {
+    if (record == nullptr || !record->exportable ||
+        view->imageArrayIndex >= record->arraySize) {
         ReleaseSRWLockShared(&gSwapchainLock);
         return false;
     }
@@ -594,6 +648,7 @@ void invalidateSwapchainForSession(XrSession session) {
         kMaxSwapchains>
         exportTextures{};
     std::array<XrSwapchain, kMaxSwapchains> handles{};
+    std::array<bool, kMaxSwapchains> exportable{};
     size_t textureSetCount = 0;
     AcquireSRWLockExclusive(&gSwapchainLock);
     for (SwapchainRecord& record : gSwapchains) {
@@ -601,6 +656,7 @@ void invalidateSwapchainForSession(XrSession session) {
             textures[textureSetCount] = record.textures;
             exportTextures[textureSetCount] = record.exportTextures;
             handles[textureSetCount] = record.handle;
+            exportable[textureSetCount] = record.exportable;
             ++textureSetCount;
             record.textures.fill(nullptr);
             for (auto& image : record.exportTextures) {
@@ -613,7 +669,9 @@ void invalidateSwapchainForSession(XrSession session) {
     for (size_t index = 0; index < textureSetCount; ++index) {
         // Session teardown has already closed the control connection, making
         // this a no-op there; it matters on other invalidation orderings.
-        controlUnregisterSwapchain(handles[index]);
+        if (exportable[index]) {
+            controlUnregisterSwapchain(handles[index]);
+        }
         releaseTextures(textures[index]);
         releaseExportTextures(exportTextures[index]);
     }

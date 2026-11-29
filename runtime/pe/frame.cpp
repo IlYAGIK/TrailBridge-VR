@@ -385,11 +385,13 @@ bool rectAxisInside(int32_t offset, int32_t extent, uint32_t size) {
 
 // Validates a layer's swapchain sub-image: the swapchain must belong to the
 // session, the array slice and rectangle must lie inside it, and the app must
-// have released an image the compositor can read.
+// have released an image the compositor can read. exportable reports whether
+// the swapchain can reach the headset (quad-only formats cannot).
 XrResult validateSubImage(
     XrSession session,
     const XrSwapchainSubImage& subImage,
-    uint32_t* lastReleasedIndex) {
+    uint32_t* lastReleasedIndex,
+    bool* exportable) {
     XrSession swapchainSession = XR_NULL_HANDLE;
     uint32_t width = 0;
     uint32_t height = 0;
@@ -401,6 +403,7 @@ XrResult validateSubImage(
             &width,
             &height,
             &arraySize,
+            exportable,
             &hasReleasedImage,
             lastReleasedIndex) ||
         swapchainSession != session) {
@@ -471,10 +474,21 @@ XrResult validateProjectionLayer(
         }
 
         uint32_t lastReleasedIndex = 0;
-        const XrResult subImageResult =
-            validateSubImage(session, view.subImage, &lastReleasedIndex);
+        bool exportable = false;
+        const XrResult subImageResult = validateSubImage(
+            session, view.subImage, &lastReleasedIndex, &exportable);
         if (XR_FAILED(subImageResult)) {
             return subImageResult;
+        }
+        if (!exportable) {
+            static std::atomic<bool> logged{false};
+            if (!logged.exchange(true)) {
+                std::fprintf(stderr,
+                             "Basalt OpenXR: a projection view names a block-compressed "
+                             "swapchain, which only quad layers may use; such frames "
+                             "are rejected\n");
+            }
+            return XR_ERROR_LAYER_INVALID;
         }
 
         if (outViews != nullptr) {
@@ -510,7 +524,8 @@ XrResult validateQuadLayer(
         return XR_ERROR_POSE_INVALID;
     }
     uint32_t lastReleasedIndex = 0;
-    return validateSubImage(session, layer->subImage, &lastReleasedIndex);
+    bool exportable = false;
+    return validateSubImage(session, layer->subImage, &lastReleasedIndex, &exportable);
 }
 
 }  // namespace

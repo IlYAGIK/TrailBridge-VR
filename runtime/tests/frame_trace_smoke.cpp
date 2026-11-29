@@ -144,8 +144,9 @@ bool isSpaceForSession(XrSpace, XrSession) { return true; }
 bool sessionHasReferenceSpace(XrSession, XrReferenceSpaceType) { return false; }
 bool isPoseWellFormed(const XrPosef&) { return true; }
 bool getSwapchainSubmitState(XrSwapchain, XrSession* s, uint32_t* w, uint32_t* h,
-                            uint32_t* a, bool* released, uint32_t* index) {
-    *s = session; *w = *h = 64; *a = 1; *released = true; *index = 2; return true;
+                            uint32_t* a, bool* exportable, bool* released, uint32_t* index) {
+    *s = session; *w = *h = 64; *a = 1; *exportable = true; *released = true; *index = 2;
+    return true;
 }
 bool locatedViewsPoseTag(XrSession, XrTime, ControlPoseTag* tag) {
     if (viewsTimestamp == 0) return false;

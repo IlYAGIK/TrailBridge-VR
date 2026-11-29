@@ -69,12 +69,15 @@ void queueReferenceSpaceChange(
     const XrPosef& poseInPreviousSpace);
 bool isSpaceForSession(XrSpace space, XrSession session);
 bool isPoseWellFormed(const XrPosef& pose);
+// exportable is false for a quad-only (block-compressed) swapchain, which
+// never reaches the daemon.
 bool getSwapchainSubmitState(
     XrSwapchain swapchain,
     XrSession* session,
     uint32_t* width,
     uint32_t* height,
     uint32_t* arraySize,
+    bool* exportable,
     bool* hasReleasedImage,
     uint32_t* lastReleasedIndex);
 
