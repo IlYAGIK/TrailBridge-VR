@@ -350,6 +350,24 @@ int failHresult(const char* operation, HRESULT result) {
     return 1;
 }
 
+// The runtime sets this for Unreal Engine games, and the Basalt DXMT fork then
+// reports viewport and render-target array indices from any shader.
+bool arrayIndexFromAnyShaderRequested() {
+    char value[4]{};
+    const DWORD length = GetEnvironmentVariableA(
+        "DXMT_BASALT_ARRAY_INDEX_FROM_ANY_SHADER", value, sizeof(value));
+    return length == 1 && value[0] == '1';
+}
+
+// 1 or 0 as the device reports the capability, -1 when it cannot say.
+int reportsArrayIndexFromAnyShader(ID3D11Device* device) {
+    D3D11_FEATURE_DATA_D3D11_OPTIONS3 options{};
+    if (FAILED(device->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS3, &options, sizeof(options)))) {
+        return -1;
+    }
+    return options.VPAndRTArrayIndexFromAnyShaderFeedingRasterizer ? 1 : 0;
+}
+
 bool expectSessionState(
     XrInstance instance,
     XrSession session,
@@ -568,6 +586,17 @@ int main(int argc, char** argv) {
         release(adapter);
         xrDestroyInstance(instance);
         return failHresult("D3D11CreateDevice", hr);
+    }
+    // This instance names no engine, so the request stays unset and the fork
+    // keeps the multipass path that Unity needs.
+    if (arrayIndexFromAnyShaderRequested() ||
+        (expectBasaltIOSurface() && reportsArrayIndexFromAnyShader(device) != 0)) {
+        std::fputs("FAIL: a game that is not Unreal Engine got array indices from any shader\n", stderr);
+        release(context);
+        release(device);
+        release(adapter);
+        xrDestroyInstance(instance);
+        return 1;
     }
 
     XrGraphicsBindingD3D11KHR binding{};
@@ -3379,6 +3408,51 @@ int main(int argc, char** argv) {
     release(device);
     if (XR_FAILED(result)) {
         return fail("D3D11 teardown", result);
+    }
+
+    // An Unreal Engine instance asks for the capability, and a device created
+    // afterwards reports it, as Unreal Engine 5's instanced stereo needs.
+    {
+        const char* unrealExtensions[] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME};
+        XrInstanceCreateInfo unrealInfo{};
+        unrealInfo.type = XR_TYPE_INSTANCE_CREATE_INFO;
+        unrealInfo.enabledExtensionCount = 1;
+        unrealInfo.enabledExtensionNames = unrealExtensions;
+        unrealInfo.applicationInfo.apiVersion = XR_API_VERSION_1_0;
+        std::strncpy(unrealInfo.applicationInfo.applicationName, "Basalt Unreal smoke",
+                     XR_MAX_APPLICATION_NAME_SIZE - 1);
+        std::strncpy(unrealInfo.applicationInfo.engineName, "Unreal Engine",
+                     XR_MAX_ENGINE_NAME_SIZE - 1);
+        XrInstance unrealInstance = XR_NULL_HANDLE;
+        result = xrCreateInstance(&unrealInfo, &unrealInstance);
+        if (XR_FAILED(result)) {
+            return fail("xrCreateInstance(Unreal Engine)", result);
+        }
+        result = xrDestroyInstance(unrealInstance);
+        if (XR_FAILED(result)) {
+            return fail("xrDestroyInstance(Unreal Engine)", result);
+        }
+        if (!arrayIndexFromAnyShaderRequested()) {
+            std::fputs("FAIL: an Unreal Engine instance did not ask for array indices from any shader\n",
+                       stderr);
+            return 1;
+        }
+        if (expectBasaltIOSurface()) {
+            ID3D11Device* unrealDevice = nullptr;
+            hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, requestedLevels, 1,
+                                   D3D11_SDK_VERSION, &unrealDevice, nullptr, nullptr);
+            if (FAILED(hr)) {
+                return failHresult("D3D11CreateDevice after an Unreal Engine instance", hr);
+            }
+            const int reported = reportsArrayIndexFromAnyShader(unrealDevice);
+            release(unrealDevice);
+            if (reported != 1) {
+                std::fputs("FAIL: the Basalt DXMT fork did not report array indices from any shader "
+                           "for Unreal Engine\n", stderr);
+                return 1;
+            }
+        }
+        std::puts("PASS: an Unreal Engine instance makes Direct3D 11 report array indices from any shader");
     }
 
     std::printf(

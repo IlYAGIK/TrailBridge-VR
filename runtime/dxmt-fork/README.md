@@ -40,12 +40,19 @@ decision in `docs/DXMT-INTEROP.md`). These patches are MIT like the rest of Basa
   child view for single-window games when an otherwise-compatible Wine build hides DXMT's
   optional private mac-driver exports.
 - `patches/0004-force-unity-openxr-multipass.patch` — reports
-  `VPAndRTArrayIndexFromAnyShaderFeedingRasterizer` as unavailable. Unity OpenXR then uses
-  its multipass fallback, matching Basalt's independent 2D IOSurface eye swapchains and
-  preventing single-pass fullscreen lighting from reaching only one eye. The patch's own
-  comment predates texture-array support and says Basalt rejects array swapchains; the
-  runtime now accepts them (each slice is copied into a per-eye IOSurface export), but
-  multipass remains the path Unity takes.
+  `VPAndRTArrayIndexFromAnyShaderFeedingRasterizer` as unavailable unless
+  **`DXMT_BASALT_ARRAY_INDEX_FROM_ANY_SHADER=1`**. Unity OpenXR then uses its multipass
+  fallback, matching Basalt's independent 2D IOSurface eye swapchains and preventing
+  single-pass fullscreen lighting from reaching only one eye. The runtime accepts
+  texture-array swapchains too (each slice is copied into a per-eye IOSurface export),
+  but multipass remains the path Unity takes.
+  Unreal Engine 5 needs the capability for instanced stereo on Direct3D 11 and closes at
+  start without it ("Unable to use Instanced Stereo Rendering"). The Basalt OpenXR
+  runtime sets the variable in the game's process once it has created an instance that
+  names Unreal Engine as its engine, which Unreal does before it creates its device; it
+  stays set for that process and its children. A process that never creates such an
+  instance, such as a Unity game or one that reaches OpenXR through OpenComposite,
+  keeps the default.
 - `patches/0005-include-functional-for-libcxx.patch` and
   `patches/0007-include-iterator-for-libcxx.patch` — include the standard headers
   required by `std::equal_to` and `std::back_inserter` when building with LLVM-MinGW.

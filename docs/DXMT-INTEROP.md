@@ -239,7 +239,8 @@ e.g. `v0.80-basalt.1` — so the runtime can detect and pin it.
    `STOPPING→IDLE→EXITING`. The companion live Quest scene is physically verified with fused,
    level/world-fixed stereo, tracked controller response, analog squeeze, and haptics at 72 fps.
    The runtime accepts two-slice texture-array swapchains and copies each slice into a per-eye
-   IOSurface export; patch 0004 still steers Unity to its per-eye `arraySize=1` multipass path.
+   IOSurface export; patch 0004 still steers Unity to its per-eye `arraySize=1` multipass path,
+   and reports the capability only for Unreal Engine games, whose instanced stereo needs it.
 
 ## Open decisions
 

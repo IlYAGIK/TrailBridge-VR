@@ -253,7 +253,9 @@ from applying a newer or older pose to that rendered image.
 The swapchain API accepts `arraySize=2` texture arrays. Because the native handoff consumes one
 IOSurface per eye, the array stays private to the game's device and each submitted slice is copied
 into its own IOSurface-backed 2D texture. The DXMT fork still reports render-target-array indexing
-from any shader stage as unavailable, so Unity selects its multipass `arraySize=1` path. Khronos' real
+from any shader stage as unavailable, so Unity selects its multipass `arraySize=1` path; it reports
+the capability when the runtime has seen an Unreal Engine instance, because Unreal Engine 5's
+instanced stereo on Direct3D 11 requires it. Khronos' real
 `hello_xr` D3D11 application is built from pinned official 1.1.61 source as an external gate. It
 now completes a live Quest run through `FOCUSED`, two eye swapchains, localized Touch actions,
 roughly 14 seconds of rendering, and clean `STOPPING→IDLE→EXITING` teardown. User confirmation of

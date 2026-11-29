@@ -7,6 +7,7 @@
 
 #include <openxr/openxr_reflection.h>
 
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -23,6 +24,48 @@ XrInstance gLiveInstance = XR_NULL_HANDLE;
 bool gD3D11ExtensionEnabled = false;
 bool gPerformanceCounterExtensionEnabled = false;
 bool gDisplayRefreshRateExtensionEnabled = false;
+
+// Whether an engine name names Unreal Engine, ignoring ASCII case. Unreal's
+// OpenXR plugin reports "Unreal Engine".
+bool isUnrealEngine(const char* engineName) {
+    static constexpr char kUnreal[] = "unreal";
+    for (const char* start = engineName; *start != '\0'; ++start) {
+        size_t index = 0;
+        while (kUnreal[index] != '\0') {
+            const char letter = start[index];
+            const char lower = letter >= 'A' && letter <= 'Z' ? static_cast<char>(letter - 'A' + 'a') : letter;
+            if (lower != kUnreal[index]) {
+                break;
+            }
+            ++index;
+        }
+        if (kUnreal[index] == '\0') {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Unreal Engine 5 draws both eyes in one pass (instanced stereo) and closes at
+// start, with "Unable to use Instanced Stereo Rendering", unless its Direct3D
+// 11 device reports that any shader stage can choose the viewport and the
+// render-target array slice. TrailBridge's DXMT build reports that only when
+// this variable asks (runtime/dxmt-fork, patch 0004): Unity keeps single-pass
+// shaders whenever it is reported and then lights one eye only. Unreal asks
+// OpenXR for the adapter before it creates its device, so the request reaches
+// the device in time. The variable stays set for the rest of the process and
+// its children; a process that never creates an Unreal Engine instance, such
+// as a Unity game or one that reaches OpenXR through OpenComposite, never
+// sets it.
+void requestArrayIndexFromAnyShader() {
+    static std::atomic<bool> logged{false};
+    if (SetEnvironmentVariableW(L"DXMT_BASALT_ARRAY_INDEX_FROM_ANY_SHADER", L"1") &&
+        !logged.exchange(true)) {
+        std::fprintf(stderr,
+                     "Basalt OpenXR: Unreal Engine game; Direct3D 11 reports viewport and "
+                     "render-target array indices from any shader, which its instanced stereo needs\n");
+    }
+}
 
 XrResult XRAPI_CALL basaltEnumerateInstanceExtensionProperties(
     const char* layerName,
@@ -176,6 +219,9 @@ XrResult XRAPI_CALL basaltCreateInstance(
     gNextInstanceHandle += kInstanceHandleStride;
     *instance = gLiveInstance;
     ReleaseSRWLockExclusive(&gInstanceLock);
+    if (isUnrealEngine(createInfo->applicationInfo.engineName)) {
+        requestArrayIndexFromAnyShader();
+    }
     basalt::frameTraceStart();
     return XR_SUCCESS;
 }

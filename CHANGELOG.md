@@ -9,6 +9,10 @@ All notable changes to TrailBridge VR are documented here.
   streamer shows that image the right way up; before, the runtime rejected every such frame.
 - When the runtime rejects a layer's image rect, the session log says once which rect and image
   size the game sent.
+- For a game that names Unreal Engine as its engine in OpenXR, the Direct3D 11 layer reports that any
+  shader can choose the viewport and render-target slice. Unreal Engine 5's instanced stereo needs
+  that; without it such games closed at start with "Unable to use Instanced Stereo Rendering". Unity
+  games, and games that reach OpenXR through OpenComposite, keep the multipass path.
 - Saved session logs, metrics and diagnostic reports, and the logs of Wine commands, are named
   TrailBridgeVR instead of BasaltVR.
 - Add Steam Game lists four more games as verified in the headset: Electrician Simulator VR, already
