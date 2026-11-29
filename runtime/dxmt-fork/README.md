@@ -87,6 +87,20 @@ decision in `docs/DXMT-INTEROP.md`). These patches are MIT like the rest of Basa
   The shader fills empty texels of a baked position texture and has no early
   exit; run several times in a row it costs more than a frame on Apple GPUs.
   Only this shader's cache key changes.
+- `patches/0014-opt-in-draw-census.patch` — with **`DXMT_BASALT_DRAW_CENSUS`** set to
+  a file path, or to `1` for `C:\dxmt-census.txt`, write every draw and dispatch issued
+  during a few short windows to that file, one line each, for finding geometry a game
+  draws but that never reaches the screen:
+  - A line names the context and the call, its counts, the shaders, the input layout, the
+    bound vertex and index buffers with their descriptions, the render target, the depth,
+    blend and rasterizer state, the viewport, and the start of the first two vertex-stage
+    constant buffers. Draws that DXMT drops are marked `SKIPPED`.
+  - The windows open `DXMT_BASALT_DRAW_CENSUS_DELAY` seconds after the first draw
+    (default 30), every `DXMT_BASALT_DRAW_CENSUS_EVERY` seconds (default 20),
+    `DXMT_BASALT_DRAW_CENSUS_COUNT` times (default 12), for
+    `DXMT_BASALT_DRAW_CENSUS_WINDOW_MS` each (default 60).
+  - Without the variable the only cost is one flag test per draw. The file may hold
+    shader hashes and buffer contents of the game; it stays on this Mac.
 
 ## Building
 

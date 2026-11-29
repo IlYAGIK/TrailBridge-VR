@@ -1,0 +1,445 @@
+Write an opt-in census of draw calls.
+
+Some games draw geometry that never reaches the screen, with no error from
+the game or from DXMT. With DXMT_BASALT_DRAW_CENSUS set to a file path, or
+to 1 for C:\dxmt-census.txt, every draw and dispatch issued during a few
+short windows is written to that file, one line each. A line names the
+context and the call, its counts, the shaders, the input layout, the bound
+vertex and index buffers with their descriptions, the render target, the
+depth, blend and rasterizer state, the viewport, and the start of the first
+two vertex-stage constant buffers. Draws that DXMT drops are marked.
+
+The windows open DXMT_BASALT_DRAW_CENSUS_DELAY seconds after the first draw
+(default 30), every DXMT_BASALT_DRAW_CENSUS_EVERY seconds (default 20),
+DXMT_BASALT_DRAW_CENSUS_COUNT times (default 12), for
+DXMT_BASALT_DRAW_CENSUS_WINDOW_MS each (default 60). Without the variable
+the only cost is one flag test per draw.
+diff --git a/src/d3d11/d3d11_basalt_census.hpp b/src/d3d11/d3d11_basalt_census.hpp
+new file mode 100644
+index 0000000..dad34d6
+--- /dev/null
++++ b/src/d3d11/d3d11_basalt_census.hpp
+@@ -0,0 +1,131 @@
++#pragma once
++
++/*
++ * Basalt: an opt-in census of draw calls, for finding geometry that a game
++ * draws but that never reaches the screen. DXMT_BASALT_DRAW_CENSUS names the
++ * file to write, or is 1 for C:\dxmt-census.txt. During short windows every
++ * draw and dispatch is written to that file, one line each, with the state
++ * it was issued with:
++ *  - DXMT_BASALT_DRAW_CENSUS_DELAY: seconds after the first draw before the
++ *    first window opens (default 30);
++ *  - DXMT_BASALT_DRAW_CENSUS_EVERY: seconds between windows (default 20);
++ *  - DXMT_BASALT_DRAW_CENSUS_COUNT: number of windows (default 12);
++ *  - DXMT_BASALT_DRAW_CENSUS_WINDOW_MS: how long each stays open (default 60).
++ * Without DXMT_BASALT_DRAW_CENSUS nothing changes and nothing is written.
++ */
++
++#include "util_env.hpp"
++#include <atomic>
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
++#include <mutex>
++#include <string>
++
++namespace dxmt {
++
++class BasaltDrawCensus {
++public:
++  static BasaltDrawCensus &
++  instance() {
++    static BasaltDrawCensus census;
++    return census;
++  }
++
++  /* True while a window is open; opens the file on first use. */
++  bool
++  active() {
++    if (!enabled_ || finished_)
++      return false;
++    auto now = std::chrono::steady_clock::now();
++    std::lock_guard<std::mutex> lock(mutex_);
++    if (!started_) {
++      started_ = true;
++      first_draw_ = now;
++      return false;
++    }
++    auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - first_draw_).count();
++    if (elapsed < (long long)delay_ms_)
++      return false;
++    unsigned window = (unsigned)((elapsed - delay_ms_) / every_ms_);
++    if (window >= count_) {
++      if (file_) {
++        std::fprintf(file_, "# census closed after %u lines\n", lines_);
++        std::fclose(file_);
++        file_ = nullptr;
++      }
++      finished_ = true;
++      return false;
++    }
++    if ((elapsed - delay_ms_) % every_ms_ >= window_ms_) {
++      if (file_ && unflushed_) {
++        std::fflush(file_);
++        unflushed_ = false;
++      }
++      return false;
++    }
++    if (!file_) {
++      file_ = std::fopen(path_.c_str(), "w");
++      if (!file_) {
++        finished_ = true;
++        return false;
++      }
++    }
++    if (window != current_window_) {
++      current_window_ = window;
++      std::fprintf(file_, "# window %u at %lld ms\n", window, elapsed);
++      std::fflush(file_);
++    }
++    return true;
++  }
++
++  void
++  write(const std::string &line) {
++    std::lock_guard<std::mutex> lock(mutex_);
++    if (!file_)
++      return;
++    std::fputs(line.c_str(), file_);
++    std::fputc('\n', file_);
++    lines_++;
++    unflushed_ = true;
++  }
++
++private:
++  BasaltDrawCensus() {
++    path_ = env::getEnvVar("DXMT_BASALT_DRAW_CENSUS");
++    if (path_ == "1")
++      path_ = "C:\\dxmt-census.txt";
++    enabled_ = !path_.empty() && path_ != "0";
++    delay_ms_ = milliseconds("DXMT_BASALT_DRAW_CENSUS_DELAY", 1000.0, delay_ms_);
++    every_ms_ = milliseconds("DXMT_BASALT_DRAW_CENSUS_EVERY", 1000.0, every_ms_);
++    window_ms_ = milliseconds("DXMT_BASALT_DRAW_CENSUS_WINDOW_MS", 1.0, window_ms_);
++    auto count = env::getEnvVar("DXMT_BASALT_DRAW_CENSUS_COUNT");
++    if (!count.empty())
++      count_ = (unsigned)std::strtoul(count.c_str(), nullptr, 10);
++    if (every_ms_ == 0)
++      every_ms_ = 1;
++  }
++
++  static unsigned
++  milliseconds(const char *name, double scale, unsigned fallback) {
++    auto value = env::getEnvVar(name);
++    return value.empty() ? fallback : (unsigned)(std::strtod(value.c_str(), nullptr) * scale);
++  }
++
++  std::mutex mutex_;
++  std::string path_;
++  bool enabled_ = false;
++  bool started_ = false;
++  std::atomic<bool> finished_ = false;
++  bool unflushed_ = false;
++  unsigned delay_ms_ = 30000;
++  unsigned every_ms_ = 20000;
++  unsigned window_ms_ = 60;
++  unsigned count_ = 12;
++  unsigned lines_ = 0;
++  unsigned current_window_ = ~0u;
++  std::chrono::steady_clock::time_point first_draw_;
++  FILE *file_ = nullptr;
++};
++
++} // namespace dxmt
+diff --git a/src/d3d11/d3d11_context_impl.cpp b/src/d3d11/d3d11_context_impl.cpp
+index d53be63..fb2743e 100644
+--- a/src/d3d11/d3d11_context_impl.cpp
++++ b/src/d3d11/d3d11_context_impl.cpp
+@@ -14,6 +14,7 @@ since it is for internal use only
+ #include "d3d11_interfaces.hpp"
+ #include "d3d11_private.h"
+ #include "d3d11_context_state.hpp"
++#include "d3d11_basalt_census.hpp"
+ #include "d3d11_device.hpp"
+ #include "d3d11_pipeline.hpp"
+ #include "d3d11_query.hpp"
+@@ -1239,14 +1240,17 @@ public:
+   STDMETHODCALLTYPE
+   Draw(UINT VertexCount, UINT StartVertexLocation) override {
+     std::lock_guard<mutex_t> lock(mutex);
++    BasaltCensusDraw("Draw", VertexCount, 1, StartVertexLocation, 0);
+
+     WMTPrimitiveType Primitive;
+     uint32_t ControlPointCount;
+     if(!to_metal_primitive_type(state_.InputAssembler.Topology, Primitive, ControlPointCount))
+       return;
+     DrawCallStatus status = PreDraw<false>();
+-    if (status == DrawCallStatus::Invalid)
++    if (status == DrawCallStatus::Invalid) {
++      BasaltCensusSkipped();
+       return;
++    }
+     if (status == DrawCallStatus::Geometry) {
+       return GeometryDraw(VertexCount, 1, StartVertexLocation, 0);
+     }
+@@ -1270,6 +1274,7 @@ public:
+   STDMETHODCALLTYPE
+   DrawIndexed(UINT IndexCount, UINT StartIndexLocation, INT BaseVertexLocation) override {
+     std::lock_guard<mutex_t> lock(mutex);
++    BasaltCensusDraw("DrawIndexed", IndexCount, 1, StartIndexLocation, BaseVertexLocation);
+
+     if (!IndexCount)
+       return;
+@@ -1278,8 +1283,10 @@ public:
+     if(!to_metal_primitive_type(state_.InputAssembler.Topology, Primitive, ControlPointCount))
+       return;
+     DrawCallStatus status = PreDraw<true>();
+-    if (status == DrawCallStatus::Invalid)
++    if (status == DrawCallStatus::Invalid) {
++      BasaltCensusSkipped();
+       return;
++    }
+     if (status == DrawCallStatus::Geometry) {
+       return GeometryDrawIndexed(IndexCount, StartIndexLocation, BaseVertexLocation, 1, 0);
+     }
+@@ -1313,14 +1320,17 @@ public:
+   DrawInstanced(UINT VertexCountPerInstance, UINT InstanceCount, UINT StartVertexLocation, UINT StartInstanceLocation)
+       override {
+     std::lock_guard<mutex_t> lock(mutex);
++    BasaltCensusDraw("DrawInstanced", VertexCountPerInstance, InstanceCount, StartVertexLocation, 0);
+
+     WMTPrimitiveType Primitive;
+     uint32_t ControlPointCount;
+     if (!to_metal_primitive_type(state_.InputAssembler.Topology, Primitive, ControlPointCount))
+       return;
+     DrawCallStatus status = PreDraw<false>();
+-    if (status == DrawCallStatus::Invalid)
++    if (status == DrawCallStatus::Invalid) {
++      BasaltCensusSkipped();
+       return;
++    }
+     if (status == DrawCallStatus::Geometry) {
+       return GeometryDraw(VertexCountPerInstance, InstanceCount, StartVertexLocation, StartInstanceLocation);
+     }
+@@ -1350,6 +1360,7 @@ public:
+       UINT StartInstanceLocation
+   ) override {
+     std::lock_guard<mutex_t> lock(mutex);
++    BasaltCensusDraw("DrawIndexedInstanced", IndexCountPerInstance, InstanceCount, StartIndexLocation, BaseVertexLocation);
+
+     if (!IndexCountPerInstance)
+       return;
+@@ -1358,8 +1369,10 @@ public:
+     if(!to_metal_primitive_type(state_.InputAssembler.Topology, Primitive, ControlPointCount))
+       return;
+     DrawCallStatus status = PreDraw<true>();
+-    if (status == DrawCallStatus::Invalid)
++    if (status == DrawCallStatus::Invalid) {
++      BasaltCensusSkipped();
+       return;
++    }
+     if (status == DrawCallStatus::Geometry) {
+       return GeometryDrawIndexed(
+           IndexCountPerInstance, StartIndexLocation, BaseVertexLocation, InstanceCount, StartInstanceLocation
+@@ -1552,14 +1565,17 @@ public:
+   STDMETHODCALLTYPE
+   DrawIndexedInstancedIndirect(ID3D11Buffer *pBufferForArgs, UINT AlignedByteOffsetForArgs) override {
+     std::lock_guard<mutex_t> lock(mutex);
++    BasaltCensusDraw("DrawIndexedInstancedIndirect", 0, 0, AlignedByteOffsetForArgs, 0);
+
+     WMTPrimitiveType Primitive;
+     uint32_t ControlPointCount;
+     if(!to_metal_primitive_type(state_.InputAssembler.Topology, Primitive, ControlPointCount))
+       return;
+     DrawCallStatus status = PreDraw<true>();
+-    if (status == DrawCallStatus::Invalid)
++    if (status == DrawCallStatus::Invalid) {
++      BasaltCensusSkipped();
+       return;
++    }
+     if (status == DrawCallStatus::Geometry) {
+       return GeometryDrawIndexedIndirect(pBufferForArgs, AlignedByteOffsetForArgs);
+     }
+@@ -1594,14 +1610,17 @@ public:
+   STDMETHODCALLTYPE
+   DrawInstancedIndirect(ID3D11Buffer *pBufferForArgs, UINT AlignedByteOffsetForArgs) override {
+     std::lock_guard<mutex_t> lock(mutex);
++    BasaltCensusDraw("DrawInstancedIndirect", 0, 0, AlignedByteOffsetForArgs, 0);
+
+     WMTPrimitiveType Primitive;
+     uint32_t ControlPointCount;
+     if(!to_metal_primitive_type(state_.InputAssembler.Topology, Primitive, ControlPointCount))
+       return;
+     DrawCallStatus status = PreDraw<false>();
+-    if (status == DrawCallStatus::Invalid)
++    if (status == DrawCallStatus::Invalid) {
++      BasaltCensusSkipped();
+       return;
++    }
+     if (status == DrawCallStatus::Geometry) {
+       return GeometryDrawIndirect(pBufferForArgs, AlignedByteOffsetForArgs);
+     }
+@@ -1780,6 +1799,7 @@ public:
+   STDMETHODCALLTYPE
+   Dispatch(UINT ThreadGroupCountX, UINT ThreadGroupCountY, UINT ThreadGroupCountZ) override {
+     std::lock_guard<mutex_t> lock(mutex);
++    BasaltCensusDispatch(ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ);
+
+     if (!PreDispatch())
+       return;
+@@ -4556,6 +4576,155 @@ public:
+     return ptr ? ptr->GetManagedShader() : nullptr;
+   };
+
++  /* Basalt draw census, see d3d11_basalt_census.hpp. */
++  template <typename... Args>
++  static void
++  BasaltCensusAppend(std::string &line, const char *format, Args... args) {
++    char text[256];
++    std::snprintf(text, sizeof(text), format, args...);
++    line += text;
++  }
++
++  void
++  BasaltCensusDraw(const char *kind, UINT count, UINT instances, UINT start, INT base) {
++    auto &census = BasaltDrawCensus::instance();
++    if (!census.active())
++      return;
++    std::string s;
++    WMTPrimitiveType primitive;
++    uint32_t control_points;
++    BasaltCensusAppend(
++        s, "%s %s n=%u inst=%u start=%u base=%d topo=%d%s",
++        GetType() == D3D11_DEVICE_CONTEXT_DEFERRED ? "def" : "imm", kind, count, instances, start, base,
++        (int)state_.InputAssembler.Topology,
++        to_metal_primitive_type(state_.InputAssembler.Topology, primitive, control_points) ? "" : " SKIPPED-TOPOLOGY"
++    );
++    auto shader = [&](const char *name, ManagedShader managed) {
++      if (managed)
++        BasaltCensusAppend(s, " %s=%s", name, managed->sha1().string().substr(0, 12).c_str());
++    };
++    shader("vs", GetManagedShader<PipelineStage::Vertex>());
++    shader("ps", GetManagedShader<PipelineStage::Pixel>());
++    shader("gs", GetManagedShader<PipelineStage::Geometry>());
++    shader("hs", GetManagedShader<PipelineStage::Hull>());
++    shader("ds", GetManagedShader<PipelineStage::Domain>());
++    if (state_.InputAssembler.InputLayout) {
++      MTL_SHADER_INPUT_LAYOUT_ELEMENT_DESC *elements = nullptr;
++      uint32_t element_count =
++          state_.InputAssembler.InputLayout->GetManagedInputLayout()->input_layout_element(&elements);
++      s += " il=[";
++      for (uint32_t i = 0; i < element_count; i++)
++        BasaltCensusAppend(
++            s, "%sr%u:s%u+%u:f%u:%s%u", i ? " " : "", elements[i].Index, elements[i].Slot, elements[i].Offset,
++            elements[i].Format, elements[i].StepFunction == D3D11_INPUT_PER_INSTANCE_DATA ? "i" : "v",
++            (unsigned)elements[i].InstanceStepRate
++        );
++      s += "]";
++    } else {
++      s += " il=none";
++    }
++    for (unsigned slot = 0; slot < 16; slot++) {
++      if (!state_.InputAssembler.VertexBuffers.test_bound(slot))
++        continue;
++      auto &vb = state_.InputAssembler.VertexBuffers[slot];
++      D3D11_BUFFER_DESC desc{};
++      vb.Buffer->GetDesc(&desc);
++      BasaltCensusAppend(
++          s, " vb%u=%p:%u/%u+%u[u%u b%x c%x m%x]", slot, (void *)vb.RawPointer, desc.ByteWidth, vb.Stride, vb.Offset,
++          desc.Usage, desc.BindFlags, desc.CPUAccessFlags, desc.MiscFlags
++      );
++    }
++    if (state_.InputAssembler.IndexBuffer) {
++      D3D11_BUFFER_DESC desc{};
++      state_.InputAssembler.IndexBuffer->GetDesc(&desc);
++      BasaltCensusAppend(
++          s, " ib=%u+%u[f%d u%u b%x m%x]", desc.ByteWidth, state_.InputAssembler.IndexBufferOffset,
++          (int)state_.InputAssembler.IndexBufferFormat, desc.Usage, desc.BindFlags, desc.MiscFlags
++      );
++    }
++    auto &om = state_.OutputMerger;
++    BasaltCensusAppend(s, " rt=%u", om.NumRTVs);
++    if (om.NumRTVs && om.RTVs[0])
++      BasaltCensusAppend(s, ":%u", (unsigned)om.RTVs[0]->pixelFormat());
++    BasaltCensusAppend(
++        s, " size=%ux%ux%u ms%u", om.RenderTargetWidth, om.RenderTargetHeight, om.ArrayLength, om.SampleCount
++    );
++    if (om.DSV)
++      BasaltCensusAppend(s, " ds=%u", (unsigned)om.DSV->pixelFormat());
++    if (om.DepthStencilState) {
++      D3D11_DEPTH_STENCIL_DESC desc{};
++      om.DepthStencilState->GetDesc(&desc);
++      BasaltCensusAppend(
++          s, " depth=%d/%d/%d stencil=%d", desc.DepthEnable, desc.DepthWriteMask, desc.DepthFunc, desc.StencilEnable
++      );
++    }
++    if (om.BlendState) {
++      D3D11_BLEND_DESC desc{};
++      om.BlendState->GetDesc(&desc);
++      BasaltCensusAppend(
++          s, " blend=%d/%x", desc.RenderTarget[0].BlendEnable, desc.RenderTarget[0].RenderTargetWriteMask
++      );
++    }
++    if (state_.Rasterizer.RasterizerState) {
++      D3D11_RASTERIZER_DESC desc{};
++      state_.Rasterizer.RasterizerState->GetDesc(&desc);
++      BasaltCensusAppend(
++          s, " raster=%d/%d/%d clip%d", desc.FillMode, desc.CullMode, desc.FrontCounterClockwise,
++          desc.DepthClipEnable
++      );
++    }
++    if (state_.Rasterizer.NumViewports) {
++      auto &v = state_.Rasterizer.viewports[0];
++      BasaltCensusAppend(
++          s, " vp=%g,%g %gx%g d%g-%g", v.TopLeftX, v.TopLeftY, v.Width, v.Height, v.MinDepth, v.MaxDepth
++      );
++    }
++    // Unity keeps the object's transform at the start of the first
++    // vertex-stage constant buffer.
++    auto &cbs = state_.ShaderStages[PipelineStage::Vertex].ConstantBuffers;
++    for (unsigned slot = 0; slot < 2; slot++) {
++      if (!cbs.test_bound(slot))
++        continue;
++      auto &cb = cbs[slot];
++      D3D11_BUFFER_DESC desc{};
++      cb.Buffer->GetDesc(&desc);
++      BasaltCensusAppend(s, " cb%u=%u@%u/%u[u%u]", slot, desc.ByteWidth, cb.FirstConstant, cb.NumConstants, desc.Usage);
++      UINT length = 0, bind = 0;
++      if (auto dynamic = cb.Buffer->dynamicBuffer(&length, &bind)) {
++        auto *memory = static_cast<const char *>(dynamic->immediateMappedMemory());
++        if (memory && cb.FirstConstant * 16 + 64 <= length) {
++          auto *values = reinterpret_cast<const float *>(memory + cb.FirstConstant * 16);
++          s += " (";
++          for (int i = 0; i < 16; i++)
++            BasaltCensusAppend(s, "%s%g", i ? "," : "", values[i]);
++          s += ")";
++        }
++      }
++    }
++    census.write(s);
++  }
++
++  void
++  BasaltCensusSkipped() {
++    auto &census = BasaltDrawCensus::instance();
++    if (census.active())
++      census.write("  ^ SKIPPED: no index buffer, no render encoder or an invalid pipeline");
++  }
++
++  void
++  BasaltCensusDispatch(UINT x, UINT y, UINT z) {
++    auto &census = BasaltDrawCensus::instance();
++    if (!census.active())
++      return;
++    std::string s;
++    auto cs = GetManagedShader<PipelineStage::Compute>();
++    BasaltCensusAppend(
++        s, "%s Dispatch %ux%ux%u cs=%s", GetType() == D3D11_DEVICE_CONTEXT_DEFERRED ? "def" : "imm", x, y, z,
++        cs ? cs->sha1().string().substr(0, 12).c_str() : "none"
++    );
++    census.write(s);
++  }
++
+   template <bool IndexedDraw>
+   void
+   InitializeGraphicsPipelineDesc(MTL_GRAPHICS_PIPELINE_DESC &Desc) {

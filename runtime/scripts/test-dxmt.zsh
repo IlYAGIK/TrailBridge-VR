@@ -147,6 +147,7 @@ fi
     dxmt_window_swapchain_probe \
     dxmt_iosurface_probe \
     dxmt_iosurface_pixel_source \
+    dxmt_draw_census_probe \
     frame_timer_probe \
     steamwebhelper_compat
 
@@ -157,6 +158,7 @@ cp "${build_dir}/bin/dxmt_fence_probe.exe" "${probe_dir}/dxmt_fence_probe.exe"
 cp "${build_dir}/bin/dxmt_window_swapchain_probe.exe" "${probe_dir}/dxmt_window_swapchain_probe.exe"
 cp "${build_dir}/bin/dxmt_iosurface_probe.exe" "${probe_dir}/dxmt_iosurface_probe.exe"
 cp "${build_dir}/bin/dxmt_iosurface_pixel_source.exe" "${probe_dir}/dxmt_iosurface_pixel_source.exe"
+cp "${build_dir}/bin/dxmt_draw_census_probe.exe" "${probe_dir}/dxmt_draw_census_probe.exe"
 cp "${build_dir}/bin/d3d11_runtime_smoke.exe" "${probe_dir}/d3d11_runtime_smoke.exe"
 cp "${build_dir}/bin/frame_timer_probe.exe" "${probe_dir}/frame_timer_probe.exe"
 
@@ -313,6 +315,31 @@ if [[ -f ${fork_install}/x86_64-windows/d3d11.dll && -f ${fork_install}/x86_64-u
     WINEPREFIX=${wine_prefix} WINEDEBUG=-all MVK_CONFIG_LOG_LEVEL=0 \
     DXMT_BASALT_IOSURFACE=1 BASALT_EXPECT_IOSURFACE=1 \
         "${wine_root}/bin/wine" ./d3d11_runtime_smoke.exe
+
+    # Opt-in draw census (patch 0014): with the variable every draw in the
+    # windows lands in the file and a dropped draw is marked; without it no
+    # file appears.
+    census_file=${probe_dir}/draw-census.$$.txt
+    rm -f "${census_file}" "${wine_prefix}/drive_c/dxmt-census.txt"
+    WINEPREFIX=${wine_prefix} WINEARCH=win64 WINEDEBUG=-all MVK_CONFIG_LOG_LEVEL=0 \
+    DXMT_BASALT_DRAW_CENSUS="Z:${census_file//\//\\}" DXMT_BASALT_DRAW_CENSUS_DELAY=0 \
+    DXMT_BASALT_DRAW_CENSUS_EVERY=0.05 DXMT_BASALT_DRAW_CENSUS_WINDOW_MS=50 DXMT_BASALT_DRAW_CENSUS_COUNT=3 \
+        "${wine_root}/bin/wine" ./dxmt_draw_census_probe.exe
+    if ! grep -q '^imm Draw n=3 inst=1 ' "${census_file}" ||
+       ! grep -q 'SKIPPED' "${census_file}" ||
+       ! grep -q '^# census closed after ' "${census_file}"; then
+        print -u2 "FAIL: the draw census file misses draws, the dropped draw or its end"
+        cat "${census_file}" >&2 || true
+        exit 1
+    fi
+    rm -f "${census_file}"
+    WINEPREFIX=${wine_prefix} WINEARCH=win64 WINEDEBUG=-all MVK_CONFIG_LOG_LEVEL=0 \
+        "${wine_root}/bin/wine" ./dxmt_draw_census_probe.exe
+    if [[ -e ${wine_prefix}/drive_c/dxmt-census.txt ]]; then
+        print -u2 "FAIL: a draw census was written without DXMT_BASALT_DRAW_CENSUS"
+        exit 1
+    fi
+    print "PASS: draw census writes draws and dropped draws only when asked"
 
     # Cross-process zero-copy pixel proof (docs/DXMT-INTEROP.md acceptance
     # test 2): a Wine process renders a known pattern into a gated texture
