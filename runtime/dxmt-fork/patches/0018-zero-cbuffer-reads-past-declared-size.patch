@@ -1,0 +1,209 @@
+Read zero past a constant buffer's declared size in Half-Life: Alyx.
+
+Direct3D 11 returns zero for a constant buffer read outside the bound range;
+Metal reads whatever memory follows the buffer. Half-Life: Alyx's eye shader
+(vr_eyeball) indexes cb6, declared with 2254 vectors, with the packed
+per-instance id, so most reads land past the buffer and its environment
+reflection is multiplied by unrelated data: characters' eyes turn green or red.
+On Windows the same reads return zero.
+
+With the d3d11.zeroCbufferPastDeclaredSize option, a constant buffer read at
+or past the declared size returns zero. The declared size stands in for the
+bound range, which the shader does not see. Some games read past the declared
+size inside the bound buffer, so the option is off by default and on for
+hlvr.exe only. It is a global shader flag, so it is part of every shader's
+cache key and cached shaders compiled without it are not reused.
+diff --git a/src/airconv/airconv_public.h b/src/airconv/airconv_public.h
+index 517ff0a..906539c 100644
+--- a/src/airconv/airconv_public.h
++++ b/src/airconv/airconv_public.h
+@@ -224,4 +224,6 @@ enum SM50_SHADER_METAL_VERSION {
+
+ enum SM50_SHADER_FLAG {
++  /* A constant buffer read past its declared size returns zero (Basalt). */
++  SM50_SHADER_FLAG_ZERO_CBUFFER_PAST_DECLARED = 1 << 8,
+   SM50_SHADER_FLAG_SAMPLE_NAN_TO_ZERO = 1 << 0,
+   SM50_SHADER_FLAG_DEFUSE_FMA = 1 << 1,
+diff --git a/src/airconv/dxbc_converter.cpp b/src/airconv/dxbc_converter.cpp
+index db5b795..0dedc3a 100644
+--- a/src/airconv/dxbc_converter.cpp
++++ b/src/airconv/dxbc_converter.cpp
+@@ -163,6 +163,7 @@ void setup_binding_table(
+       // ignore index in SM 5.0
+       return get_item_in_argbuf_binding_table(cbuf_table_index, index);
+     };
++    resource_map.cb_size_map[range_id] = cbv.size_in_vec4;
+   }
+   for (auto &[range_id, sampler] : shader_info->samplerMap) {
+     // TODO: abstract SM 5.0 binding
+@@ -485,6 +486,7 @@ llvm::Error convert_dxbc_pixel_shader(
+       {
+           .sampleNaNToZero = bool(shader_flags & SM50_SHADER_FLAG_SAMPLE_NAN_TO_ZERO),
+           .defuseFma = bool(shader_flags & SM50_SHADER_FLAG_DEFUSE_FMA),
++          .zeroCbufferPastDeclared = bool(shader_flags & SM50_SHADER_FLAG_ZERO_CBUFFER_PAST_DECLARED),
+       },
+       builder, nulldbg
+   );
+@@ -598,6 +600,7 @@ llvm::Error convert_dxbc_compute_shader(
+       {
+           .sampleNaNToZero = bool(shader_flags & SM50_SHADER_FLAG_SAMPLE_NAN_TO_ZERO),
+           .defuseFma = bool(shader_flags & SM50_SHADER_FLAG_DEFUSE_FMA),
++          .zeroCbufferPastDeclared = bool(shader_flags & SM50_SHADER_FLAG_ZERO_CBUFFER_PAST_DECLARED),
+       },
+       builder, nulldbg
+   );
+@@ -781,6 +784,7 @@ llvm::Error convert_dxbc_vertex_shader(
+       {
+           .sampleNaNToZero = bool(shader_flags & SM50_SHADER_FLAG_SAMPLE_NAN_TO_ZERO),
+           .defuseFma = bool(shader_flags & SM50_SHADER_FLAG_DEFUSE_FMA),
++          .zeroCbufferPastDeclared = bool(shader_flags & SM50_SHADER_FLAG_ZERO_CBUFFER_PAST_DECLARED),
+       },
+       builder, nulldbg
+   );
+diff --git a/src/airconv/dxbc_converter.hpp b/src/airconv/dxbc_converter.hpp
+index 0f3f055..76c65eb 100644
+--- a/src/airconv/dxbc_converter.hpp
++++ b/src/airconv/dxbc_converter.hpp
+@@ -165,6 +165,8 @@ struct io_binding_map {
+   llvm::GlobalVariable *icb = nullptr;
+   llvm::Value *icb_float = nullptr;
+   std::unordered_map<uint32_t, IndexedIRValue> cb_range_map{};
++  // Declared size of each constant buffer range, in 16-byte vectors.
++  std::unordered_map<uint32_t, uint32_t> cb_size_map{};
+   std::unordered_map<uint32_t, sampler_descriptor> sampler_range_map{};
+   std::unordered_map<uint32_t, texture_descriptor> srv_range_map{};
+   std::unordered_map<uint32_t, buffer_descriptor> srv_buf_range_map{};
+diff --git a/src/airconv/dxbc_converter_gs.cpp b/src/airconv/dxbc_converter_gs.cpp
+index ebcab5a..551bb37 100644
+--- a/src/airconv/dxbc_converter_gs.cpp
++++ b/src/airconv/dxbc_converter_gs.cpp
+@@ -173,6 +173,7 @@ convert_dxbc_geometry_shader(
+       {
+           .sampleNaNToZero = bool(shader_flags & SM50_SHADER_FLAG_SAMPLE_NAN_TO_ZERO),
+           .defuseFma = bool(shader_flags & SM50_SHADER_FLAG_DEFUSE_FMA),
++          .zeroCbufferPastDeclared = bool(shader_flags & SM50_SHADER_FLAG_ZERO_CBUFFER_PAST_DECLARED),
+       },
+       builder, nulldbg
+   );
+@@ -598,6 +599,7 @@ convert_dxbc_vertex_for_geometry_shader(
+       {
+           .sampleNaNToZero = bool(shader_flags & SM50_SHADER_FLAG_SAMPLE_NAN_TO_ZERO),
+           .defuseFma = bool(shader_flags & SM50_SHADER_FLAG_DEFUSE_FMA),
++          .zeroCbufferPastDeclared = bool(shader_flags & SM50_SHADER_FLAG_ZERO_CBUFFER_PAST_DECLARED),
+       },
+       builder, nulldbg
+   );
+diff --git a/src/airconv/dxbc_converter_ts.cpp b/src/airconv/dxbc_converter_ts.cpp
+index 6ab04bb..2b2a82a 100644
+--- a/src/airconv/dxbc_converter_ts.cpp
++++ b/src/airconv/dxbc_converter_ts.cpp
+@@ -319,6 +319,7 @@ convert_dxbc_vertex_hull_shader(
+       {
+           .sampleNaNToZero = bool(shader_flags & SM50_SHADER_FLAG_SAMPLE_NAN_TO_ZERO),
+           .defuseFma = bool(shader_flags & SM50_SHADER_FLAG_DEFUSE_FMA),
++          .zeroCbufferPastDeclared = bool(shader_flags & SM50_SHADER_FLAG_ZERO_CBUFFER_PAST_DECLARED),
+       },
+       builder, nulldbg
+   );
+@@ -850,6 +851,7 @@ convert_dxbc_tesselator_domain_shader(
+       {
+           .sampleNaNToZero = bool(shader_flags & SM50_SHADER_FLAG_SAMPLE_NAN_TO_ZERO),
+           .defuseFma = bool(shader_flags & SM50_SHADER_FLAG_DEFUSE_FMA),
++          .zeroCbufferPastDeclared = bool(shader_flags & SM50_SHADER_FLAG_ZERO_CBUFFER_PAST_DECLARED),
+       },
+       builder, nulldbg
+   );
+diff --git a/src/airconv/nt/air_builder.hpp b/src/airconv/nt/air_builder.hpp
+index 5cf6724..1b605fe 100644
+--- a/src/airconv/nt/air_builder.hpp
++++ b/src/airconv/nt/air_builder.hpp
+@@ -107,6 +107,7 @@ class AIRBuilderOptions {
+ public:
+   bool sampleNaNToZero = false;
+   bool defuseFma = false;
++  bool zeroCbufferPastDeclared = false;
+ };
+
+ class AIRBuilder {
+@@ -118,6 +119,11 @@ public:
+       debug(debug),
+       options(options) {}
+
++  const AIRBuilderOptions &
++  getOptions() const {
++    return options;
++  }
++
+   /* Texture Operations */
+
+   std::pair<Value *, Value *>
+diff --git a/src/airconv/nt/dxbc_converter_base.cpp b/src/airconv/nt/dxbc_converter_base.cpp
+index 0a39a13..58f856d 100644
+--- a/src/airconv/nt/dxbc_converter_base.cpp
++++ b/src/airconv/nt/dxbc_converter_base.cpp
+@@ -53,16 +53,32 @@ Converter::LoadOperand(const SrcOperandConstantBuffer &SrcOp, mask_t Mask) {
+   }
+   auto Handle = V.get();
+
++  // Direct3D 11 reads zero outside the bound range of a constant buffer, while
++  // Metal reads whatever follows it. With the option, an index past the
++  // declared size reads zero; a constant in-range index folds away.
++  llvm::Value *Index = LoadOperandIndex(SrcOp.regindex);
++  llvm::Value *InBounds = nullptr;
++  if (air.getOptions().zeroCbufferPastDeclared) {
++    if (auto Size = res.cb_size_map.find(RangeId); Size != res.cb_size_map.end() && Size->second != 0) {
++      InBounds = ir.CreateICmpULT(Index, ir.getInt32(Size->second));
++      Index = ir.CreateSelect(InBounds, Index, ir.getInt32(0));
++    }
++  }
++
+   if (auto Comp = ComponentFromScalarMask(Mask, SrcOp._.swizzle); Comp >= 0) {
+     auto TyInt = air.getIntTy();
+-    auto Ptr = ir.CreateGEP(air.getIntTy(4), Handle, {LoadOperandIndex(SrcOp.regindex), ir.getInt32(Comp)});
+-    auto ValueInt = ir.CreateLoad(TyInt, Ptr);
++    auto Ptr = ir.CreateGEP(air.getIntTy(4), Handle, {Index, ir.getInt32(Comp)});
++    llvm::Value *ValueInt = ir.CreateLoad(TyInt, Ptr);
++    if (InBounds)
++      ValueInt = ir.CreateSelect(InBounds, ValueInt, ir.getInt32(0));
+     return ApplySrcModifier(SrcOp._, ValueInt, Mask);
+   }
+
+   auto TyIntVec4 = air.getIntTy(4);
+-  auto Ptr = ir.CreateGEP(TyIntVec4, Handle, {LoadOperandIndex(SrcOp.regindex)});
+-  auto ValueIntVec4 = ir.CreateLoad(TyIntVec4, Ptr);
++  auto Ptr = ir.CreateGEP(TyIntVec4, Handle, {Index});
++  llvm::Value *ValueIntVec4 = ir.CreateLoad(TyIntVec4, Ptr);
++  if (InBounds)
++    ValueIntVec4 = ir.CreateSelect(InBounds, ValueIntVec4, llvm::ConstantAggregateZero::get(TyIntVec4));
+   return ApplySrcModifier(SrcOp._, ValueIntVec4, Mask);
+ }
+
+diff --git a/src/d3d11/d3d11_shader.cpp b/src/d3d11/d3d11_shader.cpp
+index 687b94a..f285df6 100644
+--- a/src/d3d11/d3d11_shader.cpp
++++ b/src/d3d11/d3d11_shader.cpp
+@@ -18,6 +18,8 @@ getGlobalShaderFlag() {
+       shader_flag |= SM50_SHADER_FLAG_SAMPLE_NAN_TO_ZERO;
+     if (Config::getInstance().getOption<bool>("d3d11.defuseFma", false))
+       shader_flag |= SM50_SHADER_FLAG_DEFUSE_FMA;
++    if (Config::getInstance().getOption<bool>("d3d11.zeroCbufferPastDeclaredSize", false))
++      shader_flag |= SM50_SHADER_FLAG_ZERO_CBUFFER_PAST_DECLARED;
+   });
+   return shader_flag;
+ };
+diff --git a/src/util/config/config.cpp b/src/util/config/config.cpp
+index de8d775..0da0340 100644
+--- a/src/util/config/config.cpp
++++ b/src/util/config/config.cpp
+@@ -60,6 +60,11 @@ namespace dxmt {
+     { R"(\\SotTR\.exe$)", {{
+       { "d3d11.defuseFma",   "True" },
+     }} },
++    /** Half-Life: Alyx: the eye shader indexes a constant buffer with an
++        unpacked instance id, past its declared size */
++    { R"(\\hlvr\.exe$)", {{
++      { "d3d11.zeroCbufferPastDeclaredSize",   "True" },
++    }} },
+   }};
+
+   const Config* findProfile(const ProfileList& profiles, const std::string& appName) {

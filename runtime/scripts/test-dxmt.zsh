@@ -149,6 +149,7 @@ fi
     dxmt_iosurface_pixel_source \
     dxmt_draw_census_probe \
     dxmt_ia_uav_hazard_probe \
+    dxmt_cbuffer_bounds_probe \
     frame_timer_probe \
     steamwebhelper_compat
 
@@ -161,6 +162,7 @@ cp "${build_dir}/bin/dxmt_iosurface_probe.exe" "${probe_dir}/dxmt_iosurface_prob
 cp "${build_dir}/bin/dxmt_iosurface_pixel_source.exe" "${probe_dir}/dxmt_iosurface_pixel_source.exe"
 cp "${build_dir}/bin/dxmt_draw_census_probe.exe" "${probe_dir}/dxmt_draw_census_probe.exe"
 cp "${build_dir}/bin/dxmt_ia_uav_hazard_probe.exe" "${probe_dir}/dxmt_ia_uav_hazard_probe.exe"
+cp "${build_dir}/bin/dxmt_cbuffer_bounds_probe.exe" "${probe_dir}/dxmt_cbuffer_bounds_probe.exe"
 cp "${build_dir}/bin/d3d11_runtime_smoke.exe" "${probe_dir}/d3d11_runtime_smoke.exe"
 cp "${build_dir}/bin/frame_timer_probe.exe" "${probe_dir}/frame_timer_probe.exe"
 
@@ -351,6 +353,27 @@ if [[ -f ${fork_install}/x86_64-windows/d3d11.dll && -f ${fork_install}/x86_64-u
     # not given (patch 0017).
     WINEPREFIX=${wine_prefix} WINEARCH=win64 WINEDEBUG=-all MVK_CONFIG_LOG_LEVEL=0 \
         "${wine_root}/bin/wine" ./dxmt_ia_uav_hazard_probe.exe
+
+    # A dynamic constant buffer index past the declared size reads the bound
+    # buffer by default. With d3d11.zeroCbufferPastDeclaredSize, set by
+    # DXMT_CONFIG or by DXMT's own profile for hlvr.exe (Half-Life: Alyx), it
+    # reads zero (patch 0018); DXMT_CONFIG overrides the profile. No
+    # inherited DXMT configuration and no dxmt.conf reach these runs: the
+    # config file named does not exist. A failure exits at script level so
+    # the EXIT trap restores the stock overlay.
+    cbuffer_probe() {
+        local config=$1 exe=$2 mode=$3
+        env -u DXMT_CONFIG DXMT_CONFIG_FILE='C:\trailbridge-no-dxmt.conf' \
+            WINEPREFIX=${wine_prefix} WINEARCH=win64 WINEDEBUG=-all MVK_CONFIG_LOG_LEVEL=0 \
+            ${config:+DXMT_CONFIG=$config} \
+            "${wine_root}/bin/wine" "./${exe}" "${mode}"
+    }
+    cbuffer_probe "" dxmt_cbuffer_bounds_probe.exe default || exit $?
+    cbuffer_probe "d3d11.zeroCbufferPastDeclaredSize=True" dxmt_cbuffer_bounds_probe.exe zero || exit $?
+    cp ./dxmt_cbuffer_bounds_probe.exe ./hlvr.exe
+    cbuffer_probe "" hlvr.exe zero || exit $?
+    cbuffer_probe "d3d11.zeroCbufferPastDeclaredSize=False" hlvr.exe default || exit $?
+    rm -f ./hlvr.exe
 
     # Cross-process zero-copy pixel proof (docs/DXMT-INTEROP.md acceptance
     # test 2): a Wine process renders a known pattern into a gated texture

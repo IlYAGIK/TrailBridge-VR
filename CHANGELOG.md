@@ -35,6 +35,11 @@ All notable changes to TrailBridge VR are documented here.
   overlay into a swapchain of the overlay texture's own format, and The Thrill of the Fight's BC1
   overlay stopped the game with "Cannot create DX texture swap chain: err -26". Such a swapchain is
   only sampled and copied, and like every quad layer it is not shown in the headset yet.
+- Half-Life: Alyx draws characters' eyes in their own colors. Its eye shader reads its constant
+  buffer past the end; Direct3D 11 returns zero there, but the Direct3D 11 layer read whatever
+  memory followed, which painted the eyes green or red. For `hlvr.exe`, a constant buffer read past
+  the size the shader declares now returns zero: a workaround, since the declared size stands in
+  for the bound size, which the shader cannot see.
 - For a game that names Unreal Engine as its engine in OpenXR, the Direct3D 11 layer reports that any
   shader can choose the viewport and render-target slice. Unreal Engine 5's instanced stereo needs
   that; without it such games closed at start with "Unable to use Instanced Stereo Rendering". Unity

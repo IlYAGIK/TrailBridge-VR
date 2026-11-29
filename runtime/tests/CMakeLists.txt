@@ -39,6 +39,11 @@ target_link_libraries(dxmt_ia_uav_hazard_probe PRIVATE d3d11 d3dcompiler)
 target_compile_options(dxmt_ia_uav_hazard_probe PRIVATE -Wall -Wextra -Wpedantic)
 target_link_options(dxmt_ia_uav_hazard_probe PRIVATE -static -static-libgcc -static-libstdc++)
 
+add_executable(dxmt_cbuffer_bounds_probe dxmt_cbuffer_bounds_probe.cpp)
+target_link_libraries(dxmt_cbuffer_bounds_probe PRIVATE d3d11 d3dcompiler)
+target_compile_options(dxmt_cbuffer_bounds_probe PRIVATE -Wall -Wextra -Wpedantic)
+target_link_options(dxmt_cbuffer_bounds_probe PRIVATE -static -static-libgcc -static-libstdc++)
+
 add_executable(dxmt_window_swapchain_probe WIN32 dxmt_window_swapchain_probe.cpp)
 target_link_libraries(dxmt_window_swapchain_probe PRIVATE d3d11 dxgi dxguid user32)
 target_compile_options(dxmt_window_swapchain_probe PRIVATE -Wall -Wextra -Wpedantic)

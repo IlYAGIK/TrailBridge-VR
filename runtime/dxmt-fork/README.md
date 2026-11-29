@@ -118,6 +118,15 @@ decision in `docs/DXMT-INTEROP.md`). These patches are MIT like the rest of Basa
   it is given, as Direct3D 11 specifies. With `DXMT_BASALT_DRAW_CENSUS` set, the census also
   writes every input-assembler and stream-output binding call, each eviction of an
   input-assembler binding by a stream-output target, `ClearState` and `ExecuteCommandList`.
+- `patches/0018-zero-cbuffer-reads-past-declared-size.patch` — with the
+  `d3d11.zeroCbufferPastDeclaredSize` option, a constant buffer read at or past the size the
+  shader declares returns zero. Direct3D 11 returns zero outside the bound range, which the shader
+  does not see, so the declared size stands in for it; Metal reads whatever follows the buffer.
+  DXMT's own profile turns the option on for `hlvr.exe`: Half-Life:
+  Alyx's eye shader indexes its 2254-vector `cb6` with the packed per-instance id, and the
+  unrelated data past the buffer painted characters' eyes green or red. The option stays off for
+  other games, since some read past the declared size inside the bound buffer, and
+  `DXMT_CONFIG` can set it either way. It is a shader flag, so it is part of the shader cache key.
 
 ## Building
 
