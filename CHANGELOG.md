@@ -27,6 +27,10 @@ All notable changes to TrailBridge VR are documented here.
   could see the head move within one frame, and the headset could correct the picture from a newer
   pose than the one it was drawn with, which can show as judder when the head turns. The frame trace
   has a new last column, `quest_pose_timestamp`, with the pose each submitted frame was tagged with.
+- The OpenXR runtime accepts a swapchain with more than one mip level: the game gets images with
+  the levels it asked for, and level 0 is copied for the headset. OpenComposite asks for the mip
+  levels of the game's own texture, and the runtime refused such a swapchain, so The Thrill of the
+  Fight stopped at its first overlay with "Cannot create DX texture swap chain: err -1".
 - For a game that names Unreal Engine as its engine in OpenXR, the Direct3D 11 layer reports that any
   shader can choose the viewport and render-target slice. Unreal Engine 5's instanced stereo needs
   that; without it such games closed at start with "Unable to use Instanced Stereo Rendering". Unity

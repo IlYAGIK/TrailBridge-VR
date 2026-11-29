@@ -38,9 +38,10 @@ struct SwapchainRecord {
     XrSwapchain handle = XR_NULL_HANDLE;
     XrSession session = XR_NULL_HANDLE;
     std::array<ID3D11Texture2D*, kSwapchainImageCount> textures{};
-    // Array swapchains stay private to the game/DXMT device. Each array
-    // slice is copied into one simple IOSurface-backed 2D texture before the
-    // frame fence is signalled so the native daemon can map it zero-copy.
+    // Array and multi-level swapchains stay private to the game/DXMT device.
+    // Level 0 of each array slice is copied into one simple IOSurface-backed
+    // 2D texture before the frame fence is signalled so the native daemon can
+    // map it zero-copy; an IOSurface holds one level only.
     std::array<
         std::array<ID3D11Texture2D*, kMaxArraySize>,
         kSwapchainImageCount>
@@ -54,6 +55,7 @@ struct SwapchainRecord {
     uint32_t width = 0;
     uint32_t height = 0;
     uint32_t arraySize = 0;
+    uint32_t mipCount = 1;
     bool everReleased = false;
     uint32_t lastReleasedIndex = 0;
 };
@@ -147,6 +149,15 @@ uint32_t oldestImageInStateLocked(const SwapchainRecord& record, ImageState stat
     return oldest;
 }
 
+// The longest mip chain a width x height image has, within Direct3D 11's limit.
+uint32_t maxMipCount(uint32_t width, uint32_t height) {
+    uint32_t levels = 1;
+    for (uint32_t size = width > height ? width : height; size > 1; size >>= 1) {
+        ++levels;
+    }
+    return levels < D3D11_REQ_MIP_LEVELS ? levels : D3D11_REQ_MIP_LEVELS;
+}
+
 }  // namespace
 
 namespace basalt {
@@ -196,7 +207,8 @@ XrResult XRAPI_CALL createSwapchain(
         createInfo->width > basalt::kMaxSwapchainWidth ||
         createInfo->height > basalt::kMaxSwapchainHeight ||
         createInfo->arraySize == 0 || createInfo->arraySize > kMaxArraySize ||
-        createInfo->faceCount != 1 || createInfo->mipCount != 1 ||
+        createInfo->faceCount != 1 || createInfo->mipCount == 0 ||
+        createInfo->mipCount > maxMipCount(createInfo->width, createInfo->height) ||
         createInfo->sampleCount != 1) {
         return XR_ERROR_VALIDATION_FAILURE;
     }
@@ -215,6 +227,9 @@ XrResult XRAPI_CALL createSwapchain(
     D3D11_TEXTURE2D_DESC description{};
     description.Width = createInfo->width;
     description.Height = createInfo->height;
+    // The images have the levels the application asked for. OpenComposite
+    // asks for the mip count of the game's own texture (a full chain for an
+    // overlay in The Thrill of the Fight) and copies into level 0.
     description.MipLevels = createInfo->mipCount;
     description.ArraySize = createInfo->arraySize;
     description.Format = normalizeFormat(createInfo->format);
@@ -224,8 +239,8 @@ XrResult XRAPI_CALL createSwapchain(
     // A simple swapchain image is exported directly. A texture array cannot
     // be IOSurface-backed, so it remains private and receives per-slice
     // export textures below.
-    description.MiscFlags = createInfo->arraySize == 1
-        ? D3D11_RESOURCE_MISC_SHARED_NTHANDLE : 0;
+    const bool exportsCopies = createInfo->arraySize > 1 || createInfo->mipCount > 1;
+    description.MiscFlags = exportsCopies ? 0 : D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
 
     std::array<ID3D11Texture2D*, kSwapchainImageCount> textures{};
     std::array<
@@ -239,9 +254,10 @@ XrResult XRAPI_CALL createSwapchain(
             break;
         }
     }
-    if (SUCCEEDED(result) && createInfo->arraySize > 1) {
+    if (SUCCEEDED(result) && exportsCopies) {
         D3D11_TEXTURE2D_DESC exportDescription = description;
         exportDescription.ArraySize = 1;
+        exportDescription.MipLevels = 1;
         exportDescription.BindFlags = D3D11_BIND_SHADER_RESOURCE;
         exportDescription.MiscFlags = D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
         for (uint32_t image = 0;
@@ -295,6 +311,7 @@ XrResult XRAPI_CALL createSwapchain(
     available->width = createInfo->width;
     available->height = createInfo->height;
     available->arraySize = createInfo->arraySize;
+    available->mipCount = createInfo->mipCount;
     available->everReleased = false;
     available->lastReleasedIndex = 0;
     *swapchain = available->handle;
@@ -305,8 +322,8 @@ XrResult XRAPI_CALL createSwapchain(
         bool allBacked = true;
         for (uint32_t image = 0; image < kSwapchainImageCount; ++image) {
             for (uint32_t slice = 0; slice < createInfo->arraySize; ++slice) {
-                ID3D11Texture2D* exported = createInfo->arraySize == 1
-                    ? textures[image] : exportTextures[image][slice];
+                ID3D11Texture2D* exported = exportsCopies
+                    ? exportTextures[image][slice] : textures[image];
                 const uint32_t flatIndex =
                     image * createInfo->arraySize + slice;
                 iosurfaceIds[flatIndex] = queryTextureIOSurfaceId(exported);
@@ -547,7 +564,7 @@ bool prepareSwapchainViewForExport(
     }
     const uint32_t sourceImage = view->imageIndex;
     const uint32_t sourceSlice = view->imageArrayIndex;
-    if (record->arraySize > 1) {
+    if (record->arraySize > 1 || record->mipCount > 1) {
         ID3D11Texture2D* destination =
             record->exportTextures[sourceImage][sourceSlice];
         ID3D11Texture2D* source = record->textures[sourceImage];
@@ -557,7 +574,7 @@ bool prepareSwapchainViewForExport(
         }
         context->CopySubresourceRegion(
             destination, 0, 0, 0, 0,
-            source, D3D11CalcSubresource(0, sourceSlice, 1), nullptr);
+            source, D3D11CalcSubresource(0, sourceSlice, record->mipCount), nullptr);
     }
     view->imageIndex = sourceImage * record->arraySize + sourceSlice;
     view->imageArrayIndex = 0;

@@ -2402,6 +2402,70 @@ int main(int argc, char** argv) {
         }
     }
 
+    // OpenComposite asks for the mip count of the game's texture, for example
+    // a full chain for an overlay, and copies into level 0. The images get the
+    // levels asked for and stay private (an IOSurface holds one level; level 0
+    // is exported by copy). Zero levels, or more than the size allows, stay
+    // invalid.
+    swapchainInfo.format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+    swapchainInfo.usageFlags = XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT |
+        XR_SWAPCHAIN_USAGE_SAMPLED_BIT | XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
+    swapchainInfo.mipCount = 7;
+    {
+        XrSwapchain mipSwapchain = XR_NULL_HANDLE;
+        result = xrCreateSwapchain(session, &swapchainInfo, &mipSwapchain);
+        uint32_t imageCount = 0;
+        if (XR_SUCCEEDED(result) && mipSwapchain != XR_NULL_HANDLE) {
+            result = xrEnumerateSwapchainImages(mipSwapchain, 0, &imageCount, nullptr);
+        }
+        std::vector<XrSwapchainImageD3D11KHR> images(imageCount);
+        for (auto& image : images) {
+            image.type = XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR;
+        }
+        if (XR_SUCCEEDED(result) && imageCount > 0) {
+            result = xrEnumerateSwapchainImages(
+                mipSwapchain, imageCount, &imageCount,
+                reinterpret_cast<XrSwapchainImageBaseHeader*>(images.data()));
+        }
+        bool allLevels = XR_SUCCEEDED(result) && imageCount > 0;
+        for (const auto& image : images) {
+            D3D11_TEXTURE2D_DESC description{};
+            if (image.texture != nullptr) {
+                image.texture->GetDesc(&description);
+            }
+            allLevels = allLevels && image.texture != nullptr && description.MipLevels == 7 &&
+                (description.MiscFlags & D3D11_RESOURCE_MISC_SHARED_NTHANDLE) == 0;
+        }
+        if (mipSwapchain != XR_NULL_HANDLE) {
+            xrDestroySwapchain(mipSwapchain);
+        }
+        bool invalidRejected = true;
+        XrResult invalidResult = XR_ERROR_VALIDATION_FAILURE;
+        for (uint32_t invalidCount : {0u, 8u}) {  // 64x64 has seven levels
+            swapchainInfo.mipCount = invalidCount;
+            XrSwapchain invalidSwapchain = XR_NULL_HANDLE;
+            const XrResult invalid = xrCreateSwapchain(session, &swapchainInfo, &invalidSwapchain);
+            if (invalidSwapchain != XR_NULL_HANDLE) {
+                xrDestroySwapchain(invalidSwapchain);
+            }
+            if (invalid != XR_ERROR_VALIDATION_FAILURE) {
+                invalidRejected = false;
+                invalidResult = invalid;
+            }
+        }
+        swapchainInfo.mipCount = 1;
+        swapchainInfo.usageFlags =
+            XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+        if (!allLevels || !invalidRejected) {
+            xrDestroySession(session);
+            release(context);
+            release(device);
+            xrDestroyInstance(instance);
+            return fail("xrCreateSwapchain(mipCount 7 kept; 0 and 8 invalid for 64x64)",
+                        allLevels ? invalidResult : result);
+        }
+    }
+
     // A side-by-side image is wider than a single view (UE4 submits 2x1152),
     // so the per-view limit must not be applied to the swapchain image.
     swapchainInfo.format = DXGI_FORMAT_B8G8R8A8_TYPELESS;
@@ -2597,10 +2661,14 @@ int main(int argc, char** argv) {
     // image whose two array slices are the left and right eyes. Exercise the
     // exact path and submit it once before continuing with the ordinary
     // two-swapchain render loop.
+    // It also asks for two mip levels: the export copy must take level 0 of
+    // each slice, which the daemon's pixel check of the delivered frame sees.
     swapchainInfo.arraySize = 2;
+    swapchainInfo.mipCount = 2;
     XrSwapchain arraySwapchain = XR_NULL_HANDLE;
     result = xrCreateSwapchain(session, &swapchainInfo, &arraySwapchain);
     swapchainInfo.arraySize = 1;
+    swapchainInfo.mipCount = 1;
     if (XR_FAILED(result) || arraySwapchain == XR_NULL_HANDLE) {
         xrDestroySwapchain(secondSwapchain);
         xrDestroySwapchain(swapchain);
@@ -2637,7 +2705,7 @@ int main(int argc, char** argv) {
         UINT iosurfaceIdSize = sizeof(iosurfaceId);
         const HRESULT query = image.texture->GetPrivateData(
             kBasaltIOSurfaceIdGuid, &iosurfaceIdSize, &iosurfaceId);
-        if (description.ArraySize != 2 ||
+        if (description.ArraySize != 2 || description.MipLevels != 2 ||
             (description.BindFlags & D3D11_BIND_RENDER_TARGET) == 0 ||
             (description.MiscFlags & D3D11_RESOURCE_MISC_SHARED_NTHANDLE) != 0 ||
             SUCCEEDED(query)) {
