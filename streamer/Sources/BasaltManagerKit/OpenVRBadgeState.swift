@@ -5,9 +5,13 @@ public enum OpenVRBadgeState: Equatable, Sendable {
     case installed, needsSetup, none
 
     public static func inspect(profileName: String, manager: BottleManager) throws -> Self {
+        let profile = try manager.loadProfile(profileName)
+        if profile.openCompositeRuntimeArchitecture != nil {
+            return try manager.isOpenCompositeRuntimeInstalled(profileName: profileName) ? .installed : .needsSetup
+        }
         // No game folder means no place to look for OpenVR DLLs. Asking the
         // user to set up OpenVR there would be a false prompt.
-        guard try manager.loadProfile(profileName).gameRoot != nil else { return .none }
+        guard profile.gameRoot != nil else { return .none }
         let targets = try manager.openVRTargets(profileName: profileName)
         var installed = false
         for target in targets {
@@ -30,7 +34,7 @@ public struct OpenVRStatusChip: Equatable, Sendable {
         switch state {
         case .installed:
             return Self(text: "READY · OPENVR", tint: .green, showsCheckmark: true,
-                        help: "OpenVR support is on (OpenComposite installed in the game folder)")
+                        help: "OpenVR support is on (OpenComposite installed)")
         case .needsSetup:
             return Self(text: "SET UP OPENVR", tint: .orange, showsCheckmark: false,
                         help: "This game uses OpenVR. Click to install OpenVR support.")

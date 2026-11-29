@@ -183,7 +183,7 @@ struct ProfileEditorSheet: View {
         }
         // Start from the profile itself, so fields this sheet does not edit,
         // such as the title of a game added from a folder, are kept.
-        var updated = profile
+        var updated = (try? model.manager.loadProfile(profile.name)) ?? profile
         updated.source = source
         updated.executable = executable.trimmingCharacters(in: .whitespacesAndNewlines)
         updated.arguments = arguments.components(separatedBy: .newlines).filter { !$0.isEmpty }

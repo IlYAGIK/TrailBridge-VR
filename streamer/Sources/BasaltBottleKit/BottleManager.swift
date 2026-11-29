@@ -94,6 +94,8 @@ public struct LaunchProfile: Codable, Equatable, Sendable {
     /// left out of the file when nil, so the format version stays 1 and
     /// existing profiles keep their exact bytes.
     public var title: String?
+    /// Nil keeps the original per-game DLL replacement behavior.
+    public var openCompositeRuntimeArchitecture: OpenCompositeArchitecture?
 
     public init(name: String, bottleName: String, source: LaunchSource,
                 executable: String, arguments: [String] = [],
@@ -151,6 +153,7 @@ public struct BottleLaunchCommand: Equatable, Sendable {
     /// The game a `steam.exe -applaunch` profile was resolved to, or nil when
     /// the profile names its executable itself; for one log line.
     public var steamLaunch: SteamDirectLaunch? = nil
+    public var addedAlyxArguments = [String]()
     /// Where the started game writes its own log; nil when its executable
     /// is not a path on this Mac.
     public var gameLog: GameLogSearch? = nil
@@ -1359,6 +1362,9 @@ public final class BottleManager: @unchecked Sendable {
         guard fileManager.fileExists(atPath: file.path) else {
             throw BottleToolError("Launch profile '\(name)' does not exist")
         }
+        if (try? loadProfile(name))?.openCompositeRuntimeArchitecture != nil {
+            try uninstallOpenComposite(profileName: name)
+        }
         try fileManager.removeItem(at: file)
     }
 
@@ -1444,19 +1450,39 @@ public final class BottleManager: @unchecked Sendable {
     }
 
     private func validateOpenVRLocation(_ location: URL, prefix: URL) throws {
-        let resolvedPrefix = prefix.resolvingSymlinksInPath()
-        guard location.path.hasPrefix(prefix.path + "/"),
-              location.resolvingSymlinksInPath().path.hasPrefix(resolvedPrefix.path + "/") else {
+        let realPrefix = Self.realPath(of: prefix, fileManager: fileManager)
+        guard Self.realPath(of: location, fileManager: fileManager).hasPrefix(realPrefix + "/") else {
             throw BottleToolError("OpenComposite target must stay inside the managed bottle prefix")
         }
-        // Reject even dangling links, including the target, backup and configuration.
-        var component = location
-        while component != prefix && component.path != "/" {
+        // Reject even dangling links below the prefix, including the target,
+        // backup and configuration. The prefix itself may be reached through a link.
+        var component = location.standardizedFileURL
+        while component.path != "/" {
+            if Self.realPath(of: component, fileManager: fileManager) == realPrefix { break }
             if (try? fileManager.destinationOfSymbolicLink(atPath: component.path)) != nil {
                 throw BottleToolError("OpenComposite paths must not contain symbolic links")
             }
             component.deleteLastPathComponent()
         }
+    }
+
+    /// The path with symbolic links resolved in its deepest existing ancestor
+    /// by realpath(3), and the missing components appended unchanged. Unlike
+    /// resolvingSymlinksInPath it never drops /private, so the /var and
+    /// /private/var forms of one folder compare equal.
+    static func realPath(of url: URL, fileManager: FileManager) -> String {
+        var existing = url.standardizedFileURL
+        var missing = [String]()
+        while existing.path != "/", !fileManager.fileExists(atPath: existing.path) {
+            missing.insert(existing.lastPathComponent, at: 0)
+            existing.deleteLastPathComponent()
+        }
+        var path = existing.path
+        if let resolved = realpath(existing.path, nil) {
+            path = String(cString: resolved)
+            free(resolved)
+        }
+        return missing.reduce(path) { ($0 as NSString).appendingPathComponent($1) }
     }
 
     private func validatedOpenVRTarget(profileName: String, targetDLL: URL) throws -> URL {
@@ -1491,26 +1517,85 @@ public final class BottleManager: @unchecked Sendable {
         guard try OpenCompositeArchitecture.dllArchitecture(in: original) == machine else {
             throw BottleToolError("OpenComposite DLL architecture does not match the game DLL")
         }
+        var profile = try loadProfile(profileName)
+        try cacheOpenComposite(bytes, replacing: true)
+        let prefix = try openCompositePrefix(for: profile)
+        var targets: Set<URL> = [target]
+        if profile.gameRoot != nil {
+            targets.formUnion(try openVRTargets(profileName: profileName))
+        }
+        if try profile.openCompositeRuntimeArchitecture != nil
+            || openVRNeedsRuntime(targets: targets, prefix: prefix, architecture: machine) {
+            let layout = try openCompositeRuntimeLayout(prefix: prefix, architecture: machine)
+            if let current = profile.openCompositeRuntimeArchitecture, current != machine {
+                throw BottleToolError("Uninstall OpenVR support before changing its runtime architecture.")
+            }
+            let restores = try targets.compactMap { url -> (url: URL, usingBackup: Bool)? in
+                let installed = try Data(contentsOf: url)
+                let replacement = OpenCompositeContent.isOpenComposite(installed)
+                let backup = url.appendingPathExtension("basalt-original")
+                if replacement {
+                    guard let original = try? Data(contentsOf: backup),
+                          !OpenCompositeContent.isOpenComposite(original),
+                          try OpenCompositeArchitecture.dllArchitecture(in: original)
+                              == OpenCompositeArchitecture.dllArchitecture(in: installed) else {
+                        throw BottleToolError("Restore the game's original openvr_api.dll before setting up runtime mode.")
+                    }
+                }
+                guard fileManager.fileExists(atPath: backup.path) else { return nil }
+                // Steam may already have supplied a newer Valve DLL.
+                return (url, replacement)
+            }
+            let otherRuntimes = try otherOpenCompositeRuntimes(for: profile)
+            if profile.openCompositeRuntimeArchitecture == nil {
+                if (fileManager.fileExists(atPath: layout.dll.path) && !otherRuntimes.contains(machine)
+                    && validOpenComposite(at: layout.dll, architecture: machine) == nil)
+                    || (fileManager.fileExists(atPath: layout.ini.path) && otherRuntimes.isEmpty
+                        && !isManagedOpenCompositeINI(layout.ini)) {
+                    throw BottleToolError("The bottle's OpenComposite runtime folder already contains unmanaged files.")
+                }
+            }
+            if profile.openCompositeRuntimeArchitecture == nil && otherRuntimes.isEmpty,
+               layout.users.contains(where: {
+                   (fileManager.fileExists(atPath: $0.backup.path) || fileManager.fileExists(atPath: $0.marker.path))
+                       && (try? Data(contentsOf: $0.marker)) != Self.vrPathMarker
+               }) {
+                throw BottleToolError("Existing OpenVR path management files would prevent a safe restore.")
+            }
+            for restore in restores {
+                try restoreOpenCompositeReplacement(at: restore.url, usingBackup: restore.usingBackup)
+            }
+            // Persist the mode before writing runtime files so Play can finish an interrupted setup.
+            profile.openCompositeRuntimeArchitecture = machine
+            try saveProfile(profile)
+            _ = try writeOpenCompositeRuntime(layout, bytes: bytes)
+            return layout.dll
+        }
+
+        try installOpenCompositeReplacement(at: target, original: original, bytes: bytes)
+        return target
+    }
+
+    private static let openCompositeConfiguration = """
+    ; Managed by BasaltVR. OpenComposite is a separate GPL-3.0 project, never bundled.
+    ; Use only options supported by the pinned build; audio uses host BlackHole routing.
+    initUsingVulkan=false
+    """
+
+    private func installOpenCompositeReplacement(at target: URL, original: Data, bytes: Data) throws {
         let backup = target.appendingPathExtension("basalt-original")
         if !OpenCompositeContent.isOpenComposite(original) {
             // Steam may have supplied a newer original since the previous install.
             try original.write(to: backup, options: .atomic)
         }
-        try cacheOpenComposite(bytes, replacing: true)
         let ini = target.deletingLastPathComponent().appendingPathComponent("opencomposite.ini")
-        let configuration = """
-        ; Managed by BasaltVR. OpenComposite is a separate GPL-3.0 project, never bundled.
-        ; Use only options supported by the pinned build; audio uses host BlackHole routing.
-        initUsingVulkan=false
-        """
         // Preserve a configuration supplied by the user.
         let existingINI = fileManager.fileExists(atPath: ini.path)
             ? try String(contentsOf: ini, encoding: .utf8) : nil
         if existingINI == nil || existingINI?.hasPrefix("; Managed by BasaltVR") == true {
-            try configuration.write(to: ini, atomically: true, encoding: .utf8)
+            try Self.openCompositeConfiguration.write(to: ini, atomically: true, encoding: .utf8)
         }
         try bytes.write(to: target, options: .atomic)
-        return target
     }
 
     public func openCompositeCacheURL(for architecture: OpenCompositeArchitecture) -> URL {
@@ -1553,34 +1638,230 @@ public final class BottleManager: @unchecked Sendable {
     /// Call after Steam has finished updating, immediately before launch.
     /// Preflight all replacements before changing any game DLL.
     public func repairOpenComposite(profileName: String) throws -> Bool {
-        var repairs = [(URL, URL)]()
+        let profile = try loadProfile(profileName)
+        if let architecture = profile.openCompositeRuntimeArchitecture {
+            let prefix = try openCompositePrefix(for: profile)
+            let layout = try openCompositeRuntimeLayout(prefix: prefix, architecture: architecture)
+            if let bytes = try? cachedOpenCompositeRuntime(for: architecture) {
+                return try writeOpenCompositeRuntime(layout, bytes: bytes)
+            }
+            guard let bytes = validOpenComposite(at: layout.dll, architecture: architecture) else {
+                throw BottleToolError("No valid OpenComposite DLL is installed or cached. Set up OpenVR support again.")
+            }
+            // Play can use the installed DLL even if the cache location cannot be written.
+            let reseeded = (try? cacheOpenComposite(bytes, replacing: true)) != nil
+            let repaired = try writeOpenCompositeRuntime(layout, bytes: bytes)
+            return reseeded || repaired
+        }
+        var repairs = [(target: URL, original: Data, replacement: Data)]()
         for target in try openVRTargets(profileName: profileName) {
             if try isOpenComposite(at: target) { continue }
             guard fileManager.fileExists(atPath: target.appendingPathExtension("basalt-original").path) else { continue }
-            let architecture = try OpenCompositeArchitecture.dllArchitecture(in: Data(contentsOf: target))
-            let cache = openCompositeCacheURL(for: architecture)
-            guard let bytes = try? Data(contentsOf: cache), OpenCompositeContent.isOpenComposite(bytes),
-                  try OpenCompositeArchitecture.dllArchitecture(in: bytes) == architecture else {
+            let original = try Data(contentsOf: target)
+            let architecture = try OpenCompositeArchitecture.dllArchitecture(in: original)
+            guard let bytes = try? cachedOpenCompositeRuntime(for: architecture) else {
                 throw BottleToolError("SET UP OPENVR: Steam replaced the game DLL and no valid OpenComposite artifact is cached. Set up OpenVR support in Library before playing.")
             }
-            repairs.append((target, cache))
+            repairs.append((target, original, bytes))
         }
-        for (target, cache) in repairs {
-            _ = try installOpenComposite(profileName: profileName, artifact: cache, targetDLL: target)
+        for (target, original, replacement) in repairs {
+            try installOpenCompositeReplacement(at: target, original: original, bytes: replacement)
         }
         return !repairs.isEmpty
     }
 
-    public func uninstallOpenComposite(profileName: String, targetDLL: URL) throws {
+    public func uninstallOpenComposite(profileName: String, targetDLL: URL? = nil) throws {
+        var profile = try loadProfile(profileName)
+        if let architecture = profile.openCompositeRuntimeArchitecture {
+            let prefix = try openCompositePrefix(for: profile)
+            let layout = try openCompositeRuntimeLayout(prefix: prefix, architecture: architecture)
+            let otherRuntimes = try otherOpenCompositeRuntimes(for: profile)
+            if !otherRuntimes.contains(architecture) { try removeOpenCompositeFile(layout.dll) }
+            if otherRuntimes.isEmpty {
+                if isManagedOpenCompositeINI(layout.ini) { try removeOpenCompositeFile(layout.ini) }
+                for paths in layout.users { try restoreOpenCompositeVRPath(paths) }
+            }
+            profile.openCompositeRuntimeArchitecture = nil
+            try saveProfile(profile)
+            return
+        }
+        guard let targetDLL else { throw BottleToolError("Select an openvr_api.dll to uninstall OpenComposite.") }
         let target = try validatedOpenVRTarget(profileName: profileName, targetDLL: targetDLL)
+        try restoreOpenCompositeReplacement(at: target)
+    }
+
+    private func restoreOpenCompositeReplacement(at target: URL, usingBackup: Bool = true) throws {
         let backup = target.appendingPathExtension("basalt-original")
-        let original = try Data(contentsOf: backup)
+        if usingBackup {
+            try Data(contentsOf: backup).write(to: target, options: .atomic)
+        }
         let ini = target.deletingLastPathComponent().appendingPathComponent("opencomposite.ini")
-        let managedINI = fileManager.fileExists(atPath: ini.path)
-            && ((try? String(contentsOf: ini, encoding: .utf8))?.hasPrefix("; Managed by BasaltVR") == true)
-        try original.write(to: target, options: .atomic)
+        if isManagedOpenCompositeINI(ini) { try fileManager.removeItem(at: ini) }
         try fileManager.removeItem(at: backup)
-        if managedINI { try fileManager.removeItem(at: ini) }
+    }
+
+    private func isManagedOpenCompositeINI(_ ini: URL) -> Bool {
+        (try? String(contentsOf: ini, encoding: .utf8))?.hasPrefix("; Managed by BasaltVR") == true
+    }
+
+    private struct OpenCompositeVRPath {
+        let file: URL
+        var backup: URL { file.appendingPathExtension("basalt-original") }
+        var marker: URL { file.appendingPathExtension("basalt-managed") }
+    }
+
+    private struct OpenCompositeRuntimeLayout {
+        let dll: URL
+        let ini: URL
+        let users: [OpenCompositeVRPath]
+    }
+
+    private static let openCompositeVRPath = Data(#"""
+    {"config":["C:\\OpenComposite\\config"],"external_drivers":null,"jsonid":"vrpathreg","log":["C:\\OpenComposite\\logs"],"runtime":["C:\\OpenComposite"],"version":1}
+    """#.utf8)
+    private static let vrPathMarker = Data("TrailBridge VR".utf8)
+
+    private func openCompositePrefix(for profile: LaunchProfile) throws -> URL {
+        URL(fileURLWithPath: try loadBottle(profile.bottleName).prefixPath).standardizedFileURL
+    }
+
+    private func otherOpenCompositeRuntimes(for profile: LaunchProfile) throws -> Set<OpenCompositeArchitecture> {
+        // The registry and configuration are shared by all profiles in this bottle.
+        Set(try listProfiles().filter {
+            $0.bottleName == profile.bottleName && $0.name != profile.name
+        }.compactMap(\.openCompositeRuntimeArchitecture))
+    }
+
+    // Unity's XRSDKOpenVR.dll imports VRHeadsetView, but games using that plugin
+    // have been verified to work with DLL replacement even when the export is absent.
+    private static let openVRRuntimeAccessors: Set<String> = [
+        "VRControlPanel", "VRPaths", "VRSceneGraph", "VRCompositorSystemInternal",
+        "VRRenderModelsInternal", "VRTrackedCameraInternal", "VRVirtualDisplay",
+        "VROculusDirect", "LiquidVR",
+    ]
+
+    private func openVRNeedsRuntime(targets: Set<URL>, prefix: URL,
+                                    architecture: OpenCompositeArchitecture) throws -> Bool {
+        var provided: Set<String>?
+        for folder in Set(targets.map { $0.deletingLastPathComponent() }) {
+            let modules = try fileManager.contentsOfDirectory(
+                at: folder, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            for module in modules where ["dll", "exe"].contains(module.pathExtension.lowercased()) {
+                let properties = try module.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+                guard properties.isRegularFile == true, properties.isSymbolicLink != true else { continue }
+                try validateOpenVRLocation(module.standardizedFileURL, prefix: prefix)
+                guard let data = try? Data(contentsOf: module, options: .mappedIfSafe),
+                      let imports = PEImage(data)?.importedNames(from: "openvr_api.dll") else { continue }
+                let accessors = imports.intersection(Self.openVRRuntimeAccessors)
+                guard !accessors.isEmpty else { continue }
+                if provided == nil {
+                    let artifact = try cachedOpenCompositeRuntime(for: architecture)
+                    provided = PEImage(artifact)?.exportedNames()
+                }
+                guard let provided else {
+                    throw BottleToolError("The cached OpenComposite DLL's export table cannot be read.")
+                }
+                if !accessors.isSubset(of: provided) { return true }
+            }
+        }
+        return false
+    }
+
+    private func cachedOpenCompositeRuntime(for architecture: OpenCompositeArchitecture) throws -> Data {
+        let cache = openCompositeCacheURL(for: architecture)
+        try validateOpenVRFile(cache, inside: paths.root)
+        guard let bytes = validOpenComposite(at: cache, architecture: architecture) else {
+            throw BottleToolError("The cached OpenComposite DLL is invalid. Set up OpenVR support again.")
+        }
+        return bytes
+    }
+
+    private func validOpenComposite(at file: URL, architecture: OpenCompositeArchitecture) -> Data? {
+        guard let bytes = try? Data(contentsOf: file, options: .mappedIfSafe),
+              OpenCompositeContent.isOpenComposite(bytes),
+              (try? OpenCompositeArchitecture.dllArchitecture(in: bytes)) == architecture else { return nil }
+        return bytes
+    }
+
+    private func openCompositeRuntimeLayout(prefix: URL,
+                                           architecture: OpenCompositeArchitecture) throws -> OpenCompositeRuntimeLayout {
+        let runtime = prefix.appendingPathComponent("drive_c/OpenComposite")
+        for name in ["config", "logs"] {
+            try validateOpenVRLocation(runtime.appendingPathComponent(name), prefix: prefix)
+        }
+        let bin = runtime.appendingPathComponent("bin")
+        let dll = bin.appendingPathComponent(architecture == .x64 ? "vrclient_x64.dll" : "vrclient.dll")
+        let ini = bin.appendingPathComponent("opencomposite.ini")
+        try validateOpenVRLocation(prefix.appendingPathComponent("drive_c/users"), prefix: prefix)
+        let users = GameLogSearch.userFolders(in: prefix, fileManager: fileManager).map {
+            OpenCompositeVRPath(file: $0.appendingPathComponent("AppData/Local/openvr/openvrpaths.vrpath"))
+        }
+        for file in [dll, ini] + users.flatMap({ [$0.file, $0.backup, $0.marker] }) {
+            try validateOpenVRFile(file, inside: prefix)
+        }
+        return OpenCompositeRuntimeLayout(dll: dll, ini: ini, users: users)
+    }
+
+    private func validateOpenVRFile(_ file: URL, inside root: URL) throws {
+        try validateOpenVRLocation(file, prefix: root)
+        if fileManager.fileExists(atPath: file.path),
+           try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile != true {
+            throw BottleToolError("OpenComposite files must be regular files")
+        }
+    }
+
+    public func isOpenCompositeRuntimeInstalled(profileName: String) throws -> Bool {
+        let profile = try loadProfile(profileName)
+        guard let architecture = profile.openCompositeRuntimeArchitecture else { return false }
+        let prefix = try openCompositePrefix(for: profile)
+        let layout = try openCompositeRuntimeLayout(prefix: prefix, architecture: architecture)
+        guard validOpenComposite(at: layout.dll, architecture: architecture) != nil,
+              fileManager.fileExists(atPath: layout.ini.path) else { return false }
+        return layout.users.allSatisfy {
+            (try? Data(contentsOf: $0.marker)) == Self.vrPathMarker
+                && (try? Data(contentsOf: $0.file)) == Self.openCompositeVRPath
+        }
+    }
+
+    private func writeOpenCompositeRuntime(_ layout: OpenCompositeRuntimeLayout, bytes: Data) throws -> Bool {
+        func write(_ data: Data, to file: URL) throws -> Bool {
+            guard (try? Data(contentsOf: file)) != data else { return false }
+            try fileManager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: file, options: .atomic)
+            return true
+        }
+        var changed = try write(bytes, to: layout.dll)
+        if !fileManager.fileExists(atPath: layout.ini.path) || isManagedOpenCompositeINI(layout.ini) {
+            if try write(Data(Self.openCompositeConfiguration.utf8), to: layout.ini) { changed = true }
+        }
+        for paths in layout.users {
+            if (try? Data(contentsOf: paths.marker)) != Self.vrPathMarker {
+                if fileManager.fileExists(atPath: paths.file.path),
+                   !fileManager.fileExists(atPath: paths.backup.path) {
+                    try Data(contentsOf: paths.file).write(to: paths.backup, options: .atomic)
+                }
+                if try write(Self.vrPathMarker, to: paths.marker) { changed = true }
+            }
+            if try write(Self.openCompositeVRPath, to: paths.file) { changed = true }
+        }
+        return changed
+    }
+
+    private func restoreOpenCompositeVRPath(_ paths: OpenCompositeVRPath) throws {
+        let managed = (try? Data(contentsOf: paths.marker)) == Self.vrPathMarker
+        if fileManager.fileExists(atPath: paths.backup.path) {
+            try Data(contentsOf: paths.backup).write(to: paths.file, options: .atomic)
+            if managed { try fileManager.removeItem(at: paths.marker) }
+            // Keep the backup until last so uninstall can be retried after an interruption.
+            try fileManager.removeItem(at: paths.backup)
+        } else if managed {
+            try removeOpenCompositeFile(paths.file)
+            try fileManager.removeItem(at: paths.marker)
+        }
+    }
+
+    private func removeOpenCompositeFile(_ file: URL) throws {
+        if fileManager.fileExists(atPath: file.path) { try fileManager.removeItem(at: file) }
     }
 
     public func runProfile(_ name: String, controlFile: URL,
@@ -1650,6 +1931,8 @@ public final class BottleManager: @unchecked Sendable {
             environment["SteamGameId"] = appID
             steamLaunch = launch
         }
+        let addedAlyxArguments = GameLaunchArguments.additions(
+            for: windowsExecutable, arguments: profileArguments + additionalArguments)
         environment["DXMT_BASALT_IOSURFACE"] = "1"
         environment["BASALT_CONTROL"] = Self.winePath(for: controlFile,
                                                        prefix: URL(fileURLWithPath: bottle.prefixPath))
@@ -1684,12 +1967,13 @@ public final class BottleManager: @unchecked Sendable {
             // Invoke the game directly. Steam's launcher is already running,
             // and start.exe can finish after a Steam game reparents itself,
             // which would make the manager tear down a still-running stream.
-            arguments: [windowsExecutable] + profileArguments + additionalArguments,
+            arguments: [windowsExecutable] + profileArguments + additionalArguments + addedAlyxArguments,
             environment: environment,
             currentDirectory: workingDirectory)
         command.frameTrace = trace
         command.droppedEnvironment = dropped
         command.steamLaunch = steamLaunch
+        command.addedAlyxArguments = addedAlyxArguments
         let gamePrefix = URL(fileURLWithPath: bottle.prefixPath, isDirectory: true)
         command.gameLog = (steamLaunch?.executable ?? SteamDirectLaunch.hostURL(
             forWindowsPath: windowsExecutable, prefix: gamePrefix, fileManager: fileManager))

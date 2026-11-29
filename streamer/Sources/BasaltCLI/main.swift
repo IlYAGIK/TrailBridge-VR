@@ -305,11 +305,13 @@ private struct BasaltCLI {
                 environment[String(entry[..<equals])] = String(entry[entry.index(after: equals)...])
             }
             try rejectRemainder(cursor)
-            let profile = LaunchProfile(
+            var profile = LaunchProfile(
                 name: name, bottleName: bottle, source: source,
                 executable: executable, arguments: arguments,
                 workingDirectory: cwd, environment: environment,
                 gameRoot: gameRoot, title: title)
+            profile.openCompositeRuntimeArchitecture =
+                (try? manager.loadProfile(name))?.openCompositeRuntimeArchitecture
             try manager.saveProfile(profile)
             print("Saved launch profile '\(name)'")
         default:

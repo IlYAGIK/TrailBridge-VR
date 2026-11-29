@@ -42,6 +42,8 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case modelStreamerExitedBeforeReady
     case modelWaitingHeadset
     case modelOpenVRReinstalled
+    case modelOpenVRRuntimeInstalled
+    case modelAlyxLaunchArguments
     case modelGameFixSeparateEyePasses
     case modelGameFixFailed
     case uninstallSection

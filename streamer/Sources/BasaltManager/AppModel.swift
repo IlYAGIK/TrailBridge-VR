@@ -844,15 +844,14 @@ final class BasaltAppModel: ObservableObject {
         }
     }
 
-    func installOpenComposite(profileName: String, artifact: URL, target: URL) async {
-        isBusy = true
-        do {
-            _ = try manager.installOpenComposite(
-                profileName: profileName, artifact: artifact, targetDLL: target)
-        } catch {
-            present(error)
+    func installOpenComposite(profileName: String, artifact: URL, target: URL) async throws {
+        let manager = manager
+        let installed = try await Task.detached {
+            try manager.installOpenComposite(profileName: profileName, artifact: artifact, targetDLL: target)
+        }.value
+        if installed.standardizedFileURL != target.standardizedFileURL {
+            appendLog(L10n.string(.modelOpenVRRuntimeInstalled))
         }
-        isBusy = false
     }
 
     func deleteBottle(_ name: String) async {
@@ -1598,7 +1597,8 @@ final class BasaltAppModel: ObservableObject {
             try await waitForSteamUpdate(profile: profile, launchID: launchID)
             try ensureCurrent()
             // Steam can restore its original DLL during an update or verification.
-            if profile.gameRoot != nil {
+            let openVRProfile = try manager.loadProfile(profileName)
+            if openVRProfile.gameRoot != nil || openVRProfile.openCompositeRuntimeArchitecture != nil {
                 openVRBadges[profileName] = try await Task.detached {
                     try OpenVRBadgeState.inspect(profileName: profileName, manager: manager)
                 }.value
@@ -1607,7 +1607,10 @@ final class BasaltAppModel: ObservableObject {
                     try manager.repairOpenComposite(profileName: profileName)
                 }.value
                 try ensureCurrent()
-                if repaired { appendLog(L10n.string(.modelOpenVRReinstalled)) }
+                if repaired {
+                    appendLog(L10n.string(openVRProfile.openCompositeRuntimeArchitecture != nil
+                        ? .modelOpenVRRuntimeInstalled : .modelOpenVRReinstalled))
+                }
                 // A game update can also undo a per-game fix; reapply it here.
                 // A fix that fails is reported, and the game still starts.
                 let fixes = await Task.detached {
@@ -1644,6 +1647,9 @@ final class BasaltAppModel: ObservableObject {
             }
             if command.steamLaunch != nil, let executable = command.arguments.first {
                 appendLog(L10n.string(.modelSteamDirectLaunch, executable))
+            }
+            if !command.addedAlyxArguments.isEmpty {
+                appendLog(L10n.string(.modelAlyxLaunchArguments, command.addedAlyxArguments.joined(separator: " ")))
             }
             let game = Process()
             game.executableURL = command.executable

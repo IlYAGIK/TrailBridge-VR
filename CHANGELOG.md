@@ -4,6 +4,18 @@ All notable changes to TrailBridge VR are documented here.
 
 ## Unreleased
 
+- OpenVR Support installs OpenComposite as the bottle's runtime when a game such as Half-Life:
+  Alyx imports a Valve internal accessor missing from OpenComposite. Games using Unity's
+  `XRSDKOpenVR.dll` can still use DLL replacement when `VRHeadsetView` is their only missing
+  internal accessor.
+- Turning off OpenVR Support or deleting the last runtime-mode profile in a bottle restores
+  previous OpenVR runtime paths. Setup can reuse runtime files left by an earlier installation
+  when it recognizes them as managed.
+- Runtime-mode Play can restore a missing or damaged OpenComposite cache from the installed
+  runtime. Play and uninstall preserve user-owned `opencomposite.ini` files.
+- Runtime-mode launches log an installation message only when repair changes files.
+- Half-Life: Alyx now starts in VR by default and gets the missing assertion-suppression flags at
+  launch. An explicit `-novr` choice is respected.
 - An OpenVR game whose image OpenComposite passes flipped no longer leaves the headset black. The
   OpenXR runtime accepts a layer image rect with a negative extent, as other runtimes do, and the
   streamer shows that image the right way up; before, the runtime rejected every such frame.

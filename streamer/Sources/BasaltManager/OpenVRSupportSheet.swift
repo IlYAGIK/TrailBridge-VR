@@ -14,13 +14,17 @@ struct OpenVRSupportSheet: View {
     @State private var confirmingDownload = false
     @State private var architecture: OpenCompositeArchitecture?
     @State private var installed = false
+    @State private var runtimeConfigured = false
     @State private var details = false
     @State private var inspectedTargets = false
 
     private var locked: Bool { isBusy || model.sessionState.isActive }
+    private var enabled: Bool { runtimeConfigured || installed }
+    private var canToggle: Bool { runtimeConfigured || (selected != nil && (installed || architecture != nil)) }
     private var status: String {
         if !inspectedTargets { return L(.openVRNotChecked) }
         if error != nil { return L(.openVRUnavailable) }
+        if runtimeConfigured { return installed ? L(.environmentInstalled) : L(.environmentNotInstalled) }
         if targets.isEmpty { return L(.openVRNotNeeded) }
         if selected == nil { return L(.openVRSelectDLL) }
         return installed ? L(.environmentInstalled) : L(.environmentNotInstalled)
@@ -37,19 +41,19 @@ struct OpenVRSupportSheet: View {
                         Spacer(minLength: 8)
                         LearningHelpBadgeButton(badge: .openVR)
                     }
-                    Toggle(isOn: Binding(get: { installed }, set: { enabled in
+                    Toggle(isOn: Binding(get: { enabled }, set: { enabled in
                         if enabled {
                             if let artifact { install(artifact) }
                             else { confirmingDownload = true }
                         } else { uninstall() }
                     })) {
                         Text(L(.openVRTitle)).font(TB.Typography.cardTitle)
-                        Text(installed ? L(.openVROn) : L(.streamFilterOff)).foregroundStyle(TB.textSecondary)
+                        Text(enabled ? L(.openVROn) : L(.streamFilterOff)).foregroundStyle(TB.textSecondary)
                     }
                     .toggleStyle(.switch)
                     .controlSize(.large)
                     .padding(.vertical, 8)
-                    .disabled(locked || selected == nil || (!installed && architecture == nil))
+                    .disabled(locked || !canToggle)
                     Text(L(.openVRExplanation))
                         .tbFormFooterStyle()
                     // Steam started by the app keeps the switch locked, and
@@ -69,7 +73,7 @@ struct OpenVRSupportSheet: View {
                         Text(L(.openVRSelected, relativePath(selected)))
                             .tbFormFooterStyle()
                     }
-                    if targets.isEmpty && error == nil {
+                    if targets.isEmpty && !runtimeConfigured && error == nil {
                         Text(L(.openVRNoDLL))
                             .tbFormFooterStyle()
                     }
@@ -111,7 +115,7 @@ struct OpenVRSupportSheet: View {
                                 .fixedSize(horizontal: false, vertical: true)
                             Text(L(.openVRMatches))
                                 .tbFormFooterStyle()
-                            if installed {
+                            if enabled {
                                 Button(L(.openVRReplaceDLL)) { install(artifact) }
                                     .disabled(locked)
                             }
@@ -176,10 +180,16 @@ struct OpenVRSupportSheet: View {
     private func refresh() {
         defer { inspectedTargets = true }
         do {
-            targets = try model.manager.openVRTargets(profileName: profile.name)
+            let saved = try model.manager.loadProfile(profile.name)
+            runtimeConfigured = saved.openCompositeRuntimeArchitecture != nil
+            if runtimeConfigured {
+                targets = (try? model.manager.openVRTargets(profileName: profile.name)) ?? []
+            } else {
+                targets = try model.manager.openVRTargets(profileName: profile.name)
+            }
             if let selected, !targets.contains(selected) { self.selected = nil }
             if selected == nil {
-                selected = targets.first(where: {
+                selected = runtimeConfigured ? targets.first : targets.first(where: {
                     (try? model.manager.isOpenComposite(at: $0)) == true
                 }) ?? targets.first
             }
@@ -192,10 +202,16 @@ struct OpenVRSupportSheet: View {
         architecture = nil
         installed = false
         error = nil
-        guard let selected else { return }
         do {
-            installed = try model.manager.isOpenComposite(at: selected)
-            architecture = try OpenCompositeArchitecture.dllArchitecture(in: Data(contentsOf: selected))
+            let saved = try model.manager.loadProfile(profile.name)
+            runtimeConfigured = saved.openCompositeRuntimeArchitecture != nil
+            if let runtimeArchitecture = saved.openCompositeRuntimeArchitecture {
+                architecture = runtimeArchitecture
+                installed = try model.manager.isOpenCompositeRuntimeInstalled(profileName: profile.name)
+            } else if let selected {
+                installed = try model.manager.isOpenComposite(at: selected)
+                architecture = try OpenCompositeArchitecture.dllArchitecture(in: Data(contentsOf: selected))
+            }
         } catch { self.error = error.localizedDescription }
     }
 
@@ -223,8 +239,8 @@ struct OpenVRSupportSheet: View {
                 artifact = try await OpenCompositeDownload.download(
                     architecture: architecture, dataRoot: model.dataRoot)
                 if let artifact, let selected {
-                    _ = try model.manager.installOpenComposite(
-                        profileName: profile.name, artifact: artifact.file, targetDLL: selected)
+                    try await model.installOpenComposite(
+                        profileName: profile.name, artifact: artifact.file, target: selected)
                     refresh()
                 }
             } catch { self.error = error.localizedDescription }
@@ -233,15 +249,19 @@ struct OpenVRSupportSheet: View {
 
     private func install(_ artifact: OpenCompositeArtifact) {
         guard let selected, !locked else { return }
-        do {
-            _ = try model.manager.installOpenComposite(
-                profileName: profile.name, artifact: artifact.file, targetDLL: selected)
-            refresh()
-        } catch { self.error = error.localizedDescription }
+        isBusy = true
+        Task { @MainActor in
+            defer { isBusy = false }
+            do {
+                try await model.installOpenComposite(
+                    profileName: profile.name, artifact: artifact.file, target: selected)
+                refresh()
+            } catch { self.error = error.localizedDescription }
+        }
     }
 
     private func uninstall() {
-        guard let selected, !locked else { return }
+        guard !locked else { return }
         do {
             try model.manager.uninstallOpenComposite(profileName: profile.name, targetDLL: selected)
             artifact = nil

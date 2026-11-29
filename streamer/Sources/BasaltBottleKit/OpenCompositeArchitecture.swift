@@ -1,7 +1,7 @@
 import Foundation
 
 /// The official OpenComposite download architectures, read from the PE/COFF header.
-public enum OpenCompositeArchitecture: String, Sendable {
+public enum OpenCompositeArchitecture: String, Codable, Sendable {
     case x64, x86
 
     public static func dllArchitecture(in data: Data) throws -> Self {

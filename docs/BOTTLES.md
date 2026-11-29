@@ -99,6 +99,13 @@ SHA-256 after validating the PE architecture. Alternatively, use Choose File… 
 Install OpenVR Support preserves the original; Uninstall OpenVR Support restores it and removes
 only an ini starting with `; Managed by BasaltVR`. Existing user configuration is preserved.
 
+If a module beside a game's `openvr_api.dll` imports a Valve internal accessor missing from
+OpenComposite, such as Alyx's `VRControlPanel`, TrailBridge keeps Valve's DLL and installs
+OpenComposite as the bottle's OpenVR runtime in `C:\OpenComposite`. Unity's `VRHeadsetView` import
+alone still uses DLL replacement. TrailBridge saves each Windows user's previous
+`openvrpaths.vrpath` and restores it when the last runtime-mode profile in the bottle turns off
+OpenVR Support or is deleted. Runtime mode also preserves a user-owned `opencomposite.ini`.
+
 The command-line installer accepts a separately obtained DLL and the exact target inside the managed prefix:
 
 ```sh
@@ -134,6 +141,8 @@ swift run -c release --package-path streamer basaltctl run beat-saber-steam \
 The run command refuses incomplete bottles or a missing control file. It maps that file into the
 Wine `Z:` drive, enables the private DXMT IOSurface gate, applies the profile environment, and
 starts the explicit executable. Extra arguments after `--` are appended for that invocation only.
+When launching Half-Life: Alyx, TrailBridge adds `-vr` unless `-vr` or `-novr` is already present.
+It also adds `-noasserts` and `-nopassiveasserts` when missing.
 
 The generated OpenComposite ini must contain only options understood by the pinned OpenComposite
 build: it sets `initUsingVulkan=false`. Unknown options can abort initialization. Audio stays on

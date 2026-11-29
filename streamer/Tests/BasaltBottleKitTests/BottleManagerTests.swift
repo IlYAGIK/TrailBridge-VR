@@ -529,7 +529,9 @@ final class BottleManagerTests: XCTestCase {
             {"formatVersion":1,"name":"lab","bottleName":"test","source":"steam",\
             "executable":"C:\\\\Lab.exe","arguments":[],"environment":{}}
             """.utf8)
-        XCTAssertNil(try decoder.decode(LaunchProfile.self, from: legacy).gameRoot)
+        let legacyProfile = try decoder.decode(LaunchProfile.self, from: legacy)
+        XCTAssertNil(legacyProfile.gameRoot)
+        XCTAssertNil(legacyProfile.openCompositeRuntimeArchitecture)
         var rooted = profile
         rooted.gameRoot = #"C:\Program Files (x86)\Steam\steamapps\common\The Lab"#
         XCTAssertEqual(try decoder.decode(

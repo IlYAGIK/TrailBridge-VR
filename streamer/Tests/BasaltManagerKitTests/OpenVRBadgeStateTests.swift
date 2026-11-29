@@ -8,7 +8,7 @@ final class OpenVRBadgeStateTests: XCTestCase {
         XCTAssertEqual(chip.text, "READY · OPENVR")
         XCTAssertEqual(chip.tint, .green)
         XCTAssertTrue(chip.showsCheckmark)
-        XCTAssertEqual(chip.help, "OpenVR support is on (OpenComposite installed in the game folder)")
+        XCTAssertEqual(chip.help, "OpenVR support is on (OpenComposite installed)")
     }
 
     func testNeedsSetupStatusChip() {
@@ -68,6 +68,38 @@ final class OpenVRBadgeStateTests: XCTestCase {
         XCTAssertEqual(try OpenVRBadgeState.inspect(profileName: "game", manager: manager), .needsSetup)
         try FileManager.default.removeItem(at: dll)
         XCTAssertEqual(try OpenVRBadgeState.inspect(profileName: "game", manager: manager), .none)
+    }
+
+    func testRuntimeModeReportsInstalledWhenItsFilesAreInPlace() throws {
+        let (manager, gameDLL) = try fixture()
+        let prefix = URL(fileURLWithPath: try manager.loadBottle("Test").prefixPath)
+        let user = prefix.appendingPathComponent("drive_c/users/steamuser")
+        try FileManager.default.createDirectory(at: user, withIntermediateDirectories: true)
+        var profile = try manager.loadProfile("game")
+        profile.openCompositeRuntimeArchitecture = .x64
+        try manager.saveProfile(profile)
+        XCTAssertEqual(try OpenVRBadgeState.inspect(profileName: "game", manager: manager), .needsSetup)
+
+        var bytes = Data(repeating: 0, count: 128)
+        bytes[0] = 0x4d
+        bytes[1] = 0x5a
+        bytes[0x3c] = 64
+        bytes[64] = 0x50
+        bytes[65] = 0x45
+        bytes[68] = 0x64
+        bytes[69] = 0x86
+        bytes[84] = 2
+        bytes[87] = 0x20
+        bytes[88] = 0x0b
+        bytes[89] = 0x02
+        bytes.append(Data("OCOVR OpenComposite".utf8))
+        try bytes.write(to: gameDLL)
+        XCTAssertTrue(try manager.isOpenComposite(at: gameDLL)) // Seed the artifact cache.
+        let original = Data("Valve DLL".utf8)
+        try original.write(to: gameDLL)
+        XCTAssertTrue(try manager.repairOpenComposite(profileName: "game"))
+        XCTAssertEqual(try OpenVRBadgeState.inspect(profileName: "game", manager: manager), .installed)
+        XCTAssertEqual(try Data(contentsOf: gameDLL), original)
     }
 
     private func fixture() throws -> (BottleManager, URL) {
