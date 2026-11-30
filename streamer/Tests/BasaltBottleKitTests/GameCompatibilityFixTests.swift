@@ -123,6 +123,19 @@ final class GameCompatibilityFixTests: XCTestCase {
                        "an applied fix is not applied again")
     }
 
+    func testAGameTwoLevelsDownIsFound() throws {
+        // Two levels below the game folder is as deep as a fix looks when the
+        // launched program is not known.
+        let root = try temporaryDirectory()
+        let game = root.appendingPathComponent("a/b", isDirectory: true)
+        try writeUnityGame("GORN2", into: game, settings: gorn2Shipped)
+
+        XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root), [.gorn2SeparateEyePasses])
+        XCTAssertTrue(try String(contentsOf: game.appendingPathComponent(
+            "GORN2_Data/StreamingAssets/SteamVR/OpenVRSettings.asset"), encoding: .utf8)
+            .hasPrefix("StereoRenderingMode: 0\r\n"))
+    }
+
     func testTheGameIsLookedForOnlyTwoLevelsDownAndNotThroughLinks() throws {
         let root = try temporaryDirectory()
         let deep = root.appendingPathComponent("a/b/c", isDirectory: true)

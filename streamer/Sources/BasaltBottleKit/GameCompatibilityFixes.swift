@@ -145,14 +145,17 @@ public enum GameCompatibilityFix: String, CaseIterable, Sendable {
     /// number on that one line changes; line endings and other lines stay.
     ///
     /// In single-pass instanced mode the plugin hands Unity one texture with
-    /// a slice per eye and submits that texture for both eyes; it gives Unity
-    /// no way to change that layout. The Direct3D 11 layer reports that only
-    /// a geometry shader can choose the render-target slice (DXMT fork patch
-    /// 0004), as it does for every game that does not name Unreal Engine, and
-    /// Unity then turns single-pass rendering off. In games on Unity's
-    /// built-in render pipeline, such as VTOL VR, GORN 2 and The Thrill of
-    /// the Fight, the right eye stays black. Unity's Universal Render Pipeline keeps drawing both
-    /// slices in one pass, so BRUTALISTICK VR shows both eyes.
+    /// a slice per eye and submits that texture for both eyes. Through
+    /// TrailBridge the right eye of VTOL VR, GORN 2 and The Thrill of the
+    /// Fight, all on Unity's built-in render pipeline, stays black in that
+    /// mode, and a separate pass per eye shows both eyes. Which step loses
+    /// the second slice is not confirmed: the Direct3D 11 layer reports that
+    /// only a geometry shader can choose the render-target slice (DXMT fork
+    /// patch 0004), which may turn Unity's single pass off, and OpenComposite
+    /// may copy a slice of a multisampled texture that was never resolved.
+    /// VTOL VR's right eye also stays black on Quest setups streamed by ALVR
+    /// or Virtual Desktop. BRUTALISTICK VR, on Unity's Universal Render
+    /// Pipeline, shows both eyes in single-pass mode.
     static func setStereoRenderingModeToMultiPass(in settings: URL,
                                                   fileManager: FileManager) throws -> Bool {
         let values = try settings.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey])
