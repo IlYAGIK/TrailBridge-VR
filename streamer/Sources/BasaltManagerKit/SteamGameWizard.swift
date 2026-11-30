@@ -73,6 +73,34 @@ public struct SteamCatalogGame: Identifiable, Equatable, Sendable {
         // accepts since 0.2.4.
         .init(id: "617830", name: "SUPERHOT VR", appID: "617830",
               environmentName: "superhot-vr", needsOpenVR: true, verifiedIn: november2026),
+        // GERONIMO (Unreal Engine 5) runs its own OpenXR loader and needs the
+        // Unreal Engine fixes of 0.2.4.
+        .init(id: "2019620", name: "GERONIMO", appID: "2019620",
+              environmentName: "geronimo", needsOpenVR: false, verifiedIn: november2026),
+        .init(id: "578620", name: "GORN", appID: "578620",
+              environmentName: "gorn", needsOpenVR: true, verifiedIn: november2026),
+        // GORN 2 draws both eyes in one pass; GameCompatibilityFix
+        // gorn2SeparateEyePasses makes the right eye work.
+        .init(id: "3391450", name: "GORN 2", appID: "3391450",
+              environmentName: "gorn-2", needsOpenVR: true, verifiedIn: november2026),
+        // HARD BULLET, Paint the Town Red VR and Voxel Project VR run their own
+        // OpenXR loader.
+        .init(id: "1294760", name: "HARD BULLET", appID: "1294760",
+              environmentName: "hard-bullet", needsOpenVR: false, verifiedIn: november2026),
+        .init(id: "2474710", name: "Paint the Town Red VR", appID: "2474710",
+              environmentName: "paint-the-town-red-vr", needsOpenVR: false, verifiedIn: november2026),
+        .init(id: "1575520", name: "Fruit Ninja VR 2", appID: "1575520",
+              environmentName: "fruit-ninja-vr-2", needsOpenVR: true, verifiedIn: november2026),
+        .init(id: "2858370", name: "Voxel Project VR", appID: "2858370",
+              environmentName: "voxel-project-vr", needsOpenVR: false, verifiedIn: november2026),
+        // The Thrill of the Fight draws both eyes in one pass too;
+        // thrillOfTheFightSeparateEyePasses makes the right eye work.
+        .init(id: "494150", name: "The Thrill of the Fight - VR Boxing", appID: "494150",
+              environmentName: "the-thrill-of-the-fight", needsOpenVR: true, verifiedIn: november2026),
+        // Half-Life: Alyx needs OpenComposite set up as the OpenVR runtime,
+        // which OpenVR support does, and -vr, which the launch adds.
+        .init(id: "546560", name: "Half-Life: Alyx", appID: "546560",
+              environmentName: "half-life-alyx", needsOpenVR: true, verifiedIn: november2026),
     ]
     public static let other = Self(id: "other", name: "Another game", appID: nil,
         environmentName: nil, needsOpenVR: false)

@@ -481,6 +481,15 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case wizardGunmanContractsNote
     case wizardBeatSaberNote
     case wizardSuperhotNote
+    case wizardGeronimoNote
+    case wizardGornNote
+    case wizardGorn2Note
+    case wizardHardBulletNote
+    case wizardPaintTheTownRedNote
+    case wizardFruitNinjaNote
+    case wizardVoxelProjectNote
+    case wizardThrillOfTheFightNote
+    case wizardAlyxNote
     case wizardOtherNote
     case wizardActivityInstaller
     case wizardActivityUpdating

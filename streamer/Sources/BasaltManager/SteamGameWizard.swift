@@ -113,6 +113,15 @@ private enum SteamWizardPresentation {
         case "2421750": L(.wizardGunmanContractsNote)
         case "620980": L(.wizardBeatSaberNote)
         case "617830": L(.wizardSuperhotNote)
+        case "2019620": L(.wizardGeronimoNote)
+        case "578620": L(.wizardGornNote)
+        case "3391450": L(.wizardGorn2Note)
+        case "1294760": L(.wizardHardBulletNote)
+        case "2474710": L(.wizardPaintTheTownRedNote)
+        case "1575520": L(.wizardFruitNinjaNote)
+        case "2858370": L(.wizardVoxelProjectNote)
+        case "494150": L(.wizardThrillOfTheFightNote)
+        case "546560": L(.wizardAlyxNote)
         default: L(.wizardOtherNote)
         }
     }

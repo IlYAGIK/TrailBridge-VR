@@ -389,13 +389,15 @@ final class SteamGameWizardTests: XCTestCase {
     func testCatalogContainsExactlyTwoVerifiedGamesAndUnverifiedOther() {
         XCTAssertEqual(SteamCatalogGame.verified.map(\.appID),
                        ["2669380", "1032430", "667970", "1592190", "629730", "3256020", "2314160",
-                        "611670", "2421750", "620980", "617830"])
-        XCTAssertEqual(SteamCatalogGame.all.filter(\.isVerified).count, 11)
+                        "611670", "2421750", "620980", "617830", "2019620", "578620", "3391450",
+                        "1294760", "2474710", "1575520", "2858370", "494150", "546560"])
+        XCTAssertEqual(SteamCatalogGame.all.filter(\.isVerified).count, 20)
         // These start their own OpenXR loader; the others need OpenComposite.
         XCTAssertEqual(SteamCatalogGame.verified.filter { !$0.needsOpenVR }.map(\.name),
                        ["BONELAB", "Electrician Simulator VR", "Tactical Assault VR",
-                        "Gunman Contracts - Stand Alone", "Beat Saber"])
-        XCTAssertEqual(Set(SteamCatalogGame.verified.compactMap(\.environmentName)).count, 11)
+                        "Gunman Contracts - Stand Alone", "Beat Saber", "GERONIMO", "HARD BULLET",
+                        "Paint the Town Red VR", "Voxel Project VR"])
+        XCTAssertEqual(Set(SteamCatalogGame.verified.compactMap(\.environmentName)).count, 20)
         XCTAssertTrue(SteamCatalogGame.verified.allSatisfy {
             $0.verifiedIn == VerifiedMonth(year: 2026, month: 11)
         })
@@ -434,11 +436,11 @@ final class SteamGameWizardTests: XCTestCase {
 
         // Other Steam games and every other source are not verified,
         // whatever their environment or arguments say.
-        XCTAssertFalse(SteamCatalogGame.isVerified(profile: profile(.steam, ["SteamAppId": "546560"])))
-        XCTAssertFalse(SteamCatalogGame.isVerified(profile: profile(.steam, [:], arguments: ["-applaunch", "546560"])))
+        XCTAssertFalse(SteamCatalogGame.isVerified(profile: profile(.steam, ["SteamAppId": "450390"])))
+        XCTAssertFalse(SteamCatalogGame.isVerified(profile: profile(.steam, [:], arguments: ["-applaunch", "450390"])))
         // The launch starts the -applaunch game and sets both variables to it.
         XCTAssertFalse(SteamCatalogGame.isVerified(
-            profile: profile(.steam, ["SteamAppId": "611670"], arguments: ["-applaunch", "546560"])))
+            profile: profile(.steam, ["SteamAppId": "611670"], arguments: ["-applaunch", "450390"])))
         XCTAssertFalse(SteamCatalogGame.isVerified(profile: profile(.steam, [:], arguments: ["611670", "-applaunch"])))
         XCTAssertFalse(SteamCatalogGame.isVerified(profile: profile(.direct, [:], arguments: ["-applaunch", "611670"])))
         XCTAssertFalse(SteamCatalogGame.isVerified(profile: profile(.steam, ["SteamAppId": " 2669380"])))
