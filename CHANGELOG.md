@@ -79,11 +79,10 @@ All notable changes to TrailBridge VR are documented here.
   to the front, and the chosen action never ran.
 - Add Steam Game lists four more games as verified in the headset: Electrician Simulator VR, already
   among the README's tested games, and Gunman Contracts - Stand Alone, Beat Saber and SUPERHOT VR,
-  which the README now lists too. These three were tested as games added from a folder.
+  which the README now lists too.
 - Add Steam Game lists nine more games as verified in the headset, and the README lists them too:
   GERONIMO, GORN, GORN 2, HARD BULLET, Paint the Town Red VR, Fruit Ninja VR 2, Voxel Project VR,
-  The Thrill of the Fight - VR Boxing and Half-Life: Alyx. All but The Thrill of the Fight were
-  tested as games added from a folder.
+  The Thrill of the Fight - VR Boxing and Half-Life: Alyx.
 
 ## 0.2.3 — 2026-11-27
 
