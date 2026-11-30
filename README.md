@@ -90,7 +90,7 @@ on [BasaltVR](https://github.com/frenchbaguetteman/BasaltVR).
 | Mac | Mac mini M4 with 32 GB of memory, macOS 27 |
 | Headset | Meta Quest 3, 512 GB, ALVR client 20.14.1 |
 | Connection | USB cable and Wi‑Fi |
-| Games | Bought on Steam and installed through the official Steam client, and added from a game folder without Steam |
+| Games | PC VR games from Steam |
 
 | Game | Runs through | Notes |
 |---|---|---|
@@ -102,18 +102,18 @@ on [BasaltVR](https://github.com/frenchbaguetteman/BasaltVR).
 | Electrician Simulator VR | The game's own OpenXR | Its intro video needs GStreamer, which the Setup page checks for. |
 | Tactical Assault VR | The game's own OpenXR | |
 | The Elder Scrolls V: Skyrim VR | OpenComposite (OpenVR) | |
-| Gunman Contracts - Stand Alone | The game's own OpenXR | Added from a game folder. |
-| Beat Saber | The game's own OpenXR | Added from a game folder. |
-| SUPERHOT VR | OpenComposite (OpenVR) | Added from a game folder. Needs TrailBridge VR 0.2.4 or later. |
-| GERONIMO | The game's own OpenXR | Added from a game folder. Needs TrailBridge VR 0.2.4 or later. On the first launch its Visual C++ setup window may open behind other windows. |
-| GORN | OpenComposite (OpenVR) | Added from a game folder. |
-| GORN 2 | OpenComposite (OpenVR) | Added from a game folder. TrailBridge VR switches the game to one render pass per eye; without it the right eye stays black. Needs TrailBridge VR 0.2.4 or later. |
-| HARD BULLET | The game's own OpenXR | Added from a game folder. |
-| Paint the Town Red VR | The game's own OpenXR | Added from a game folder. |
-| Fruit Ninja VR 2 | OpenComposite (OpenVR) | Added from a game folder. |
-| Voxel Project VR | The game's own OpenXR | Added from a game folder. |
+| Gunman Contracts - Stand Alone | The game's own OpenXR | |
+| Beat Saber | The game's own OpenXR | |
+| SUPERHOT VR | OpenComposite (OpenVR) | Needs TrailBridge VR 0.2.4 or later. |
+| GERONIMO | The game's own OpenXR | Needs TrailBridge VR 0.2.4 or later. On the first launch its Visual C++ setup window may open behind other windows. |
+| GORN | OpenComposite (OpenVR) | |
+| GORN 2 | OpenComposite (OpenVR) | TrailBridge VR switches the game to one render pass per eye; without it the right eye stays black. Needs TrailBridge VR 0.2.4 or later. |
+| HARD BULLET | The game's own OpenXR | |
+| Paint the Town Red VR | The game's own OpenXR | |
+| Fruit Ninja VR 2 | OpenComposite (OpenVR) | |
+| Voxel Project VR | The game's own OpenXR | |
 | The Thrill of the Fight - VR Boxing | OpenComposite (OpenVR) | TrailBridge VR switches the game to one render pass per eye; without it the right eye stays black. Needs TrailBridge VR 0.2.4 or later. |
-| Half-Life: Alyx | OpenComposite (OpenVR) | Added from a game folder. Turn on OpenVR support for the game; TrailBridge VR sets OpenComposite up as its OpenVR runtime and adds the VR launch arguments. After each loading screen, press the trigger: the game waits for it and does not show the prompt. Needs TrailBridge VR 0.2.4 or later. |
+| Half-Life: Alyx | OpenComposite (OpenVR) | Turn on OpenVR support for the game; TrailBridge VR sets OpenComposite up as its OpenVR runtime and adds the VR launch arguments. After each loading screen, press the trigger: the game waits for it and does not show the prompt. Needs TrailBridge VR 0.2.4 or later. |
 
 Not tested: Macs with 8 GB or 16 GB of memory, other Mac models and other headsets. TrailBridge
 VR does not promise stable operation on them. Other games may work but are not verified.
