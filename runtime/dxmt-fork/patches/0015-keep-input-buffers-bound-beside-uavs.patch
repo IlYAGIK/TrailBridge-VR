@@ -3,8 +3,8 @@ Keep vertex and index buffers bound beside output-merger UAVs.
 DXMT dropped a vertex or index buffer that was bound as an output-merger
 UAV, in both orders: binding the UAV unbound the input buffer, and binding
 the input buffer was refused while the UAV was bound, so every draw from
-such a buffer was skipped. Some games write to a mesh's own buffers from the
-pixel shader while drawing it. DXVK keeps such buffers bound.
+such a buffer was skipped. A pixel shader may write to the buffers of the
+mesh being drawn. DXVK keeps such buffers bound.
 diff --git a/src/d3d11/d3d11_context_impl.cpp b/src/d3d11/d3d11_context_impl.cpp
 index fb2743e..cb6faf5 100644
 --- a/src/d3d11/d3d11_context_impl.cpp

@@ -2,7 +2,7 @@
 
 All notable changes to TrailBridge VR are documented here.
 
-## Unreleased
+## 0.2.4 — 2026-11-30
 
 - OpenVR Support installs OpenComposite as the bottle's runtime when a game such as Half-Life:
   Alyx imports a Valve internal accessor missing from OpenComposite. Games using Unity's
@@ -17,16 +17,16 @@ All notable changes to TrailBridge VR are documented here.
 - Half-Life: Alyx now starts in VR by default and gets the missing assertion-suppression flags at
   launch. An explicit `-novr` choice is respected.
 - An OpenVR game whose image OpenComposite passes flipped no longer leaves the headset black. The
-  OpenXR runtime accepts a layer image rect with a negative extent, as other runtimes do, and the
-  streamer shows that image the right way up; before, the runtime rejected every such frame.
+  OpenXR runtime accepts a layer image rect with a negative extent, and the streamer shows that
+  image the right way up; before, the runtime rejected every such frame.
 - When the runtime rejects a layer's image rect, the session log says once which rect and image
   size the game sent.
 - The OpenXR runtime keeps a frame's head pose fixed from the first time the game asks for it until
-  the game submits the frame, as SteamVR does, and tags the frame for the headset with exactly that
-  pose. Before, a game that asks several times per frame, as OpenVR games do through OpenComposite,
-  could see the head move within one frame, and the headset could correct the picture from a newer
-  pose than the one it was drawn with, which can show as judder when the head turns. The frame trace
-  has a new last column, `quest_pose_timestamp`, with the pose each submitted frame was tagged with.
+  the game submits the frame, and tags the frame for the headset with exactly that pose. Before, a
+  game that asks several times per frame, as OpenVR games do through OpenComposite, could see the
+  head move within one frame, and the headset could correct the picture from a newer pose than the
+  one it was drawn with, which can show as judder when the head turns. The frame trace has a new
+  last column, `quest_pose_timestamp`, with the pose each submitted frame was tagged with.
 - The OpenXR runtime accepts a swapchain with more than one mip level: the game gets images with
   the levels it asked for, and level 0 is copied for the headset. OpenComposite asks for the mip
   levels of the game's own texture, and the runtime refused such a swapchain, so The Thrill of the
