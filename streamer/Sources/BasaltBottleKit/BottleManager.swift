@@ -1934,6 +1934,10 @@ public final class BottleManager: @unchecked Sendable {
         let addedAlyxArguments = GameLaunchArguments.additions(
             for: windowsExecutable, arguments: profileArguments + additionalArguments)
         environment["DXMT_BASALT_IOSURFACE"] = "1"
+        for (key, value) in GameCompatibilityFix.launchEnvironment(forWindowsExecutable: windowsExecutable)
+        where environment[key] == nil {
+            environment[key] = value
+        }
         environment["BASALT_CONTROL"] = Self.winePath(for: controlFile,
                                                        prefix: URL(fileURLWithPath: bottle.prefixPath))
         let trace: FrameTraceSession?

@@ -96,7 +96,7 @@ on [BasaltVR](https://github.com/frenchbaguetteman/BasaltVR).
 |---|---|---|
 | BRUTALISTICK VR | OpenComposite (OpenVR) | |
 | Blood Trail | OpenComposite (OpenVR) | Walking direction follows the controller setting; running is not available on controllers. |
-| VTOL VR | OpenComposite (OpenVR) | TrailBridge VR switches the game to one render pass per eye; without it the right eye stays black. |
+| VTOL VR | OpenComposite (OpenVR) | TrailBridge VR keeps the game's single pass for both eyes and lets the Direct3D 11 layer report render-target array indices from any shader; one pass per eye would draw the clouds over the cockpit. |
 | BONELAB | The game's own OpenXR | |
 | Blade & Sorcery | OpenComposite (OpenVR) | |
 | Electrician Simulator VR | The game's own OpenXR | Its intro video needs GStreamer, which the Setup page checks for. |

@@ -9,32 +9,56 @@ final class GameCompatibilityFixTests: XCTestCase {
         + "ActionManifestFileRelativeFilePath: StreamingAssets\\SteamVR\\actions.json\r\n"
         + "MirrorView: 2\r\n").utf8)
 
-    func testVTOLGetsSeparateEyePassesAndKeepsTheOriginal() throws {
+    func testVTOLKeepsItsShippedSinglePass() throws {
         let root = try vtolFolder(settings: shipped)
         let settings = settingsURL(in: root)
 
-        XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root), [.vtolVRSeparateEyePasses])
-        let expected = String(decoding: shipped, as: UTF8.self)
-            .replacingOccurrences(of: "StereoRenderingMode: 1", with: "StereoRenderingMode: 0")
-        XCTAssertEqual(try Data(contentsOf: settings), Data(expected.utf8),
-                       "only the number changes; CRLF line endings and other lines stay")
-        XCTAssertEqual(try Data(contentsOf: settings.appendingPathExtension("basalt-original")), shipped)
+        XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root), [],
+                       "VTOL VR ships single-pass instanced, which its clouds need")
+        XCTAssertEqual(try Data(contentsOf: settings), shipped)
+        XCTAssertFalse(FileManager.default.fileExists(
+            atPath: settings.appendingPathExtension("basalt-original").path))
+    }
 
+    func testVTOLLeftInSeparateEyePassesGoesBackToSinglePass() throws {
+        // An earlier TrailBridge switched VTOL VR to a separate pass per eye.
+        let separate = Data(String(decoding: shipped, as: UTF8.self)
+            .replacingOccurrences(of: "StereoRenderingMode: 1", with: "StereoRenderingMode: 0").utf8)
+        let root = try vtolFolder(settings: separate)
+        let settings = settingsURL(in: root)
+
+        XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root), [.vtolVRSeparateEyePasses])
+        XCTAssertEqual(try Data(contentsOf: settings), shipped,
+                       "only the number changes; CRLF line endings and other lines stay")
+        XCTAssertEqual(try Data(contentsOf: settings.appendingPathExtension("basalt-original")), separate)
         XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root), [],
                        "an applied fix is not applied again")
-        XCTAssertEqual(try Data(contentsOf: settings.appendingPathExtension("basalt-original")), shipped)
+    }
+
+    func testVTOLLaunchReportsArrayIndicesFromAnyShader() {
+        XCTAssertEqual(GameCompatibilityFix.launchEnvironment(
+            forWindowsExecutable: #"C:\Program Files (x86)\Steam\steamapps\common\VTOL VR\VTOLVR.exe"#),
+            ["DXMT_BASALT_ARRAY_INDEX_FROM_ANY_SHADER": "1"])
+        XCTAssertEqual(GameCompatibilityFix.launchEnvironment(forWindowsExecutable: #"C:\Games\vtolvr.EXE"#),
+                       ["DXMT_BASALT_ARRAY_INDEX_FROM_ANY_SHADER": "1"], "Windows names ignore case")
+        XCTAssertEqual(GameCompatibilityFix.launchEnvironment(forWindowsExecutable: #"C:\Games\GORN 2\GORN2.exe"#),
+                       [:], "games kept in a separate pass per eye get nothing")
+        XCTAssertEqual(GameCompatibilityFix.launchEnvironment(
+            forWindowsExecutable: #"C:\Games\VTOL VR\UnityCrashHandler64.exe"#), [:])
     }
 
     func testAGameUpdateThatRestoresTheFileIsFixedAgain() throws {
-        let root = try vtolFolder(settings: shipped)
+        let root = try temporaryDirectory()
+        try writeUnityGame("GORN2", into: root, settings: gorn2Shipped)
+        let settings = root.appendingPathComponent("GORN2_Data/StreamingAssets/SteamVR/OpenVRSettings.asset")
         _ = try GameCompatibilityFix.apply(inGameRoot: root)
         let updated = Data("StereoRenderingMode: 1\nMirrorView: 1\n".utf8)
-        try updated.write(to: settingsURL(in: root))
+        try updated.write(to: settings)
 
-        XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root), [.vtolVRSeparateEyePasses])
-        XCTAssertEqual(try String(contentsOf: settingsURL(in: root), encoding: .utf8),
+        XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root), [.gorn2SeparateEyePasses])
+        XCTAssertEqual(try String(contentsOf: settings, encoding: .utf8),
                        "StereoRenderingMode: 0\nMirrorView: 1\n")
-        XCTAssertEqual(try Data(contentsOf: settingsURL(in: root).appendingPathExtension("basalt-original")),
+        XCTAssertEqual(try Data(contentsOf: settings.appendingPathExtension("basalt-original")),
                        updated, "the backup holds the file as the update left it")
     }
 
@@ -48,7 +72,7 @@ final class GameCompatibilityFixTests: XCTestCase {
                        "without VTOLVR.exe this is some other game")
         XCTAssertEqual(try Data(contentsOf: settings), shipped)
 
-        for contents in ["StereoRenderingMode: 0\r\n", "MirrorView: 2\r\n",
+        for contents in ["StereoRenderingMode: 1\r\n", "MirrorView: 2\r\n",
                          "StereoRenderingMode: 1\nStereoRenderingMode: 1\n"] {
             let root = try vtolFolder(settings: Data(contents.utf8))
             XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root), [], contents)
@@ -262,7 +286,7 @@ final class GameCompatibilityFixTests: XCTestCase {
         encoder.dateEncodingStrategy = .iso8601
         try encoder.encode(bottle).write(to: directory.appendingPathComponent("bottle.json"))
         let game = prefix.appendingPathComponent("drive_c/Games/VTOL VR", isDirectory: true)
-        try writeVTOL(into: game, settings: shipped)
+        try writeVTOL(into: game, settings: Data("StereoRenderingMode: 0\r\nMirrorView: 2\r\n".utf8))
 
         let manager = BottleManager(root: root, repoRoot: temporary.appendingPathComponent("repo"))
         try manager.saveProfile(LaunchProfile(
@@ -275,7 +299,7 @@ final class GameCompatibilityFixTests: XCTestCase {
         XCTAssertEqual(try manager.applyGameCompatibilityFixes(profileName: "vtol"),
                        [.vtolVRSeparateEyePasses])
         XCTAssertTrue(try String(contentsOf: settingsURL(in: game), encoding: .utf8)
-            .hasPrefix("StereoRenderingMode: 0\r\n"))
+            .hasPrefix("StereoRenderingMode: 1\r\n"))
         XCTAssertEqual(try manager.applyGameCompatibilityFixes(profileName: "no-folder"), [],
                        "a profile without a game folder has nothing to fix")
         XCTAssertEqual(try manager.openVRTargets(profileName: "vtol"), [],

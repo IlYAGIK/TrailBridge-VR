@@ -7,10 +7,13 @@ import Foundation
 /// `<name>.basalt-original`; when a game update has put the original back,
 /// the next change replaces that copy with the file as the update left it.
 public enum GameCompatibilityFix: String, CaseIterable, Sendable {
-    /// VTOL VR (Unity 2020.3) draws both eyes in one pass through OpenVR,
-    /// and on Quest setups streamed by ALVR or Virtual Desktop the right eye
-    /// stays black. Switching the game's own OpenVR setting to a separate
-    /// pass per eye brings the right eye back, through TrailBridge as well.
+    /// VTOL VR (Unity 2020.3) draws both eyes in one pass through OpenVR.
+    /// A separate pass per eye shows both eyes, but its volumetric clouds
+    /// (OverCloud) then lose scene depth and draw over the cockpit in both
+    /// eyes. VTOL VR therefore keeps single-pass instanced, and its launch
+    /// asks the Direct3D 11 layer to report render-target array indices from
+    /// any shader (`launchEnvironment(forWindowsExecutable:)`), which keeps
+    /// the right eye drawn.
     case vtolVRSeparateEyePasses
 
     /// GORN 2 (Unity 2022.3) asks for the same single pass through OpenVR,
@@ -39,6 +42,28 @@ public enum GameCompatibilityFix: String, CaseIterable, Sendable {
         case .gorn2SeparateEyePasses: "GORN2"
         case .thrillOfTheFightSeparateEyePasses: "The Thrill Of The Fight"
         }
+    }
+
+    /// The `StereoRenderingMode` this fix writes: 0 is a separate pass per
+    /// eye, 1 single-pass instanced.
+    var stereoRenderingMode: Int {
+        switch self {
+        case .vtolVRSeparateEyePasses: 1
+        case .gorn2SeparateEyePasses, .thrillOfTheFightSeparateEyePasses: 0
+        }
+    }
+
+    /// Variables the launch of `windowsExecutable` adds for its game's fix,
+    /// when the profile does not set them itself.
+    public static func launchEnvironment(forWindowsExecutable windowsExecutable: String) -> [String: String] {
+        let fileName = windowsExecutable.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last
+            .map(String.init)?.lowercased() ?? ""
+        var environment = [String: String]()
+        for fix in allCases where fix.stereoRenderingMode == 1
+            && fileName == "\(fix.unityPlayerName).exe".lowercased() {
+            environment["DXMT_BASALT_ARRAY_INDEX_FROM_ANY_SHADER"] = "1"
+        }
+        return environment
     }
 
     /// Applies every fix that matches the game in `gameRoot` and returns the
@@ -70,7 +95,8 @@ public enum GameCompatibilityFix: String, CaseIterable, Sendable {
         let settings = dataFolder.appendingPathComponent("StreamingAssets/SteamVR/OpenVRSettings.asset")
         guard fileManager.fileExists(atPath: settings.path) else { return false }
         try Self.requireNoLinks(below: root, upTo: settings, fileManager: fileManager)
-        return try Self.setStereoRenderingModeToMultiPass(in: settings, fileManager: fileManager)
+        return try Self.setStereoRenderingMode(to: stereoRenderingMode, in: settings,
+                                               fileManager: fileManager)
     }
 
     /// The data folder of the Unity player `<name>.exe`. A known executable
@@ -158,6 +184,13 @@ public enum GameCompatibilityFix: String, CaseIterable, Sendable {
     /// Pipeline, shows both eyes in single-pass mode.
     static func setStereoRenderingModeToMultiPass(in settings: URL,
                                                   fileManager: FileManager) throws -> Bool {
+        try setStereoRenderingMode(to: 0, in: settings, fileManager: fileManager)
+    }
+
+    /// Writes `mode` on the `StereoRenderingMode` line; see
+    /// `setStereoRenderingModeToMultiPass`.
+    static func setStereoRenderingMode(to mode: Int, in settings: URL,
+                                       fileManager: FileManager) throws -> Bool {
         let values = try settings.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey])
         guard values.isSymbolicLink != true, values.isRegularFile == true else {
             throw BottleToolError("\(settings.lastPathComponent) is not a regular file")
@@ -176,10 +209,10 @@ public enum GameCompatibilityFix: String, CaseIterable, Sendable {
         let matches = pattern.matches(in: text, range: range)
         guard matches.count == 1, let match = matches.first,
               let valueRange = Range(match.range(at: 2), in: text) else { return false }
-        guard text[valueRange] != "0" else { return false }
+        guard text[valueRange] != String(mode) else { return false }
 
         var changed = text
-        changed.replaceSubrange(valueRange, with: "0")
+        changed.replaceSubrange(valueRange, with: String(mode))
         try original.write(to: backup, options: .atomic)
         try Data(changed.utf8).write(to: settings, options: .atomic)
         return true
