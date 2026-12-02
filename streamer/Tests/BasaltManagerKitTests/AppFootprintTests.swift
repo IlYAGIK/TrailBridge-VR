@@ -297,7 +297,7 @@ final class AppFootprintTests: XCTestCase {
         try makeFile(support.appendingPathComponent(
             "Data/Tools/wine-11.10/Wine Devel.app/Contents/Resources/wine/bin/wine"), bytes: 4096)
         try makeFile(support.appendingPathComponent("Data/Tools/.wine-11.10.partial/Wine Devel.app/x"))
-        try makeFile(support.appendingPathComponent("Data/Downloads/wine-devel-11.10-osx64.tar.xz"))
+        try makeFile(support.appendingPathComponent("Data/Downloads/wine-devel-11.10-macos-x64.tar.xz"))
 
         let items = AppFootprint.items(at: fixture.locations)
         let byGroup = Dictionary(grouping: items, by: \.group)

@@ -21,7 +21,7 @@ if [[ ${fork_only} == true && (! -f ${fork_install}/x86_64-windows/d3d11.dll || 
 fi
 
 readonly wine_version=11.10
-readonly wine_archive_name=wine-devel-11.10-osx64.tar.xz
+readonly wine_archive_name=wine-devel-11.10-macos-x64.tar.xz
 readonly wine_url=https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.10/${wine_archive_name}
 readonly wine_sha256=6d0637c3526fbe7051a5f8968dbde68fbc3ac417717648b9331c46642b52173b
 

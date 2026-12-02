@@ -7,7 +7,7 @@ import CryptoKit
 /// no network, and the real unpacking.
 final class WineInstallerTests: XCTestCase {
     private let wineRoot = "Wine Devel.app/Contents/Resources/wine"
-    private let source = URL(string: "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.10/wine-devel-11.10-osx64.tar.xz")!
+    private let source = URL(string: "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.10/wine-devel-11.10-macos-x64.tar.xz")!
 
     func testPinIsTheOneTheDevelopmentScriptUses() {
         XCTAssertEqual(PinnedWine.download.version, "11.10")
@@ -129,7 +129,7 @@ final class WineInstallerTests: XCTestCase {
         let archive = fixture.archive
         let fetch: WineInstaller.Fetch = { _, file, _ in
             try FileManager.default.copyItem(at: archive, to: file)
-            return URL(string: "https://example.com/wine-devel-11.10-osx64.tar.xz")!
+            return URL(string: "https://example.com/wine-devel-11.10-macos-x64.tar.xz")!
         }
         await assertInstall(fixture, fetch: fetch, throws: .unexpectedSource)
         try assertNothingLeft(fixture)
@@ -267,7 +267,7 @@ final class WineInstallerTests: XCTestCase {
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
         }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let archive = folder.appendingPathComponent("wine-devel-11.10-osx64.tar.xz")
+        let archive = folder.appendingPathComponent("wine-devel-11.10-macos-x64.tar.xz")
         let tar = Process()
         tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
         tar.arguments = ["-cJf", archive.path, "-C", folder.appendingPathComponent("content").path,

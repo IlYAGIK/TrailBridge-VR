@@ -17,7 +17,7 @@ elif wine_sandbox_project_mode; then
     # Under scripts/trailbridge-dev.zsh: a separate extraction, without the DXMT
     # overlay, of the pinned Wine 11.10 archive that test-dxmt.zsh downloads
     # (same SHA-256). This smoke expects the runtime to hide D3D11.
-    wine_archive=${build_dir}/dxmt/artifacts/wine-devel-11.10-osx64.tar.xz
+    wine_archive=${build_dir}/dxmt/artifacts/wine-devel-11.10-macos-x64.tar.xz
     wine_extract_dir=${build_dir}/wine-smoke/wine-11.10
     wine_bin=${wine_extract_dir}/Wine\ Devel.app/Contents/Resources/wine/bin/wine
     if [[ ! -e ${wine_extract_dir} && -f ${wine_archive} ]]; then

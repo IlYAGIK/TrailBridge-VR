@@ -6,7 +6,7 @@ import BasaltBottleKit
 public enum PinnedWine {
     public static let download = PinnedHeadsetDownload(
         version: "11.10",
-        url: URL(string: "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.10/wine-devel-11.10-osx64.tar.xz")!,
+        url: URL(string: "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.10/wine-devel-11.10-macos-x64.tar.xz")!,
         checksum: "6d0637c3526fbe7051a5f8968dbde68fbc3ac417717648b9331c46642b52173b",
         digest: .sha256)
     /// The archive's exact size.

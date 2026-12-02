@@ -4,6 +4,9 @@ All notable changes to TrailBridge VR are documented here.
 
 ## Unreleased
 
+- Setup downloads Wine 11.10 again. Its archive was renamed on the Wine builds' release page, so
+  the old link failed and Setup asked to check the internet connection. The file and its
+  checksum are unchanged.
 - VTOL VR keeps the single render pass it ships with, and its clouds stay behind the cockpit.
   With one render pass per eye the clouds were drawn over the cockpit. Both eyes are still drawn.
   A game that an earlier version switched is set back at the next launch.

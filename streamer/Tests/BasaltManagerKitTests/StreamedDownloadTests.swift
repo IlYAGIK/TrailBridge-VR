@@ -4,7 +4,7 @@ import XCTest
 /// The download that writes a large archive straight to its file. The
 /// network is replaced by a `URLProtocol` that answers from memory.
 final class StreamedDownloadTests: XCTestCase {
-    private let url = URL(string: "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.10/wine-devel-11.10-osx64.tar.xz")!
+    private let url = URL(string: "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.10/wine-devel-11.10-macos-x64.tar.xz")!
 
     override func tearDown() {
         StubProtocol.answer = nil
