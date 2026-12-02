@@ -47,6 +47,31 @@ final class GameCompatibilityFixTests: XCTestCase {
             forWindowsExecutable: #"C:\Games\VTOL VR\UnityCrashHandler64.exe"#), [:])
     }
 
+    func testTheLaunchCommandCarriesTheVariableUnlessTheProfileSetsIt() throws {
+        let steam = try SteamPrefix(test: self)
+        let manager = try steam.manager(bottleName: "Steam")
+        let control = steam.root.appendingPathComponent("control")
+        try Data("123 token".utf8).write(to: control)
+        let variable = "DXMT_BASALT_ARRAY_INDEX_FROM_ANY_SHADER"
+
+        try manager.saveProfile(LaunchProfile(
+            name: "vtol", bottleName: "Steam", source: .direct,
+            executable: #"C:\Games\VTOL VR\VTOLVR.exe"#))
+        XCTAssertEqual(
+            try manager.profileLaunchCommand("vtol", controlFile: control).environment[variable], "1")
+
+        try manager.saveProfile(LaunchProfile(
+            name: "vtol-own", bottleName: "Steam", source: .direct,
+            executable: #"C:\Games\VTOL VR\VTOLVR.exe"#, environment: [variable: "0"]))
+        XCTAssertEqual(
+            try manager.profileLaunchCommand("vtol-own", controlFile: control).environment[variable], "0")
+
+        try manager.saveProfile(LaunchProfile(
+            name: "gorn", bottleName: "Steam", source: .direct,
+            executable: #"C:\Games\GORN 2\GORN2.exe"#))
+        XCTAssertNil(try manager.profileLaunchCommand("gorn", controlFile: control).environment[variable])
+    }
+
     func testAGameUpdateThatRestoresTheFileIsFixedAgain() throws {
         let root = try temporaryDirectory()
         try writeUnityGame("GORN2", into: root, settings: gorn2Shipped)
@@ -67,13 +92,14 @@ final class GameCompatibilityFixTests: XCTestCase {
         let settings = settingsURL(in: other)
         try FileManager.default.createDirectory(
             at: settings.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try shipped.write(to: settings)
+        let separate = Data("StereoRenderingMode: 0\r\nMirrorView: 2\r\n".utf8)
+        try separate.write(to: settings)
         XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: other), [],
                        "without VTOLVR.exe this is some other game")
-        XCTAssertEqual(try Data(contentsOf: settings), shipped)
+        XCTAssertEqual(try Data(contentsOf: settings), separate)
 
         for contents in ["StereoRenderingMode: 1\r\n", "MirrorView: 2\r\n",
-                         "StereoRenderingMode: 1\nStereoRenderingMode: 1\n"] {
+                         "StereoRenderingMode: 0\nStereoRenderingMode: 0\n"] {
             let root = try vtolFolder(settings: Data(contents.utf8))
             XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root), [], contents)
             XCTAssertEqual(try String(contentsOf: settingsURL(in: root), encoding: .utf8), contents)
