@@ -2,7 +2,7 @@
 
 All notable changes to TrailBridge VR are documented here.
 
-## Unreleased
+## 0.2.5 — 2026-12-02
 
 - Add Steam Game lists two more games as verified in the headset, and the README lists them too:
   Arizona Sunshine® VR 2 and Arizona Sunshine® VR Remake.
@@ -11,7 +11,7 @@ All notable changes to TrailBridge VR are documented here.
   checksum are unchanged.
 - VTOL VR keeps the single render pass it ships with, and its clouds stay behind the cockpit.
   With one render pass per eye the clouds were drawn over the cockpit. Both eyes are still drawn.
-  A game that an earlier version switched is set back at the next launch.
+  A game that an earlier version switched is set back the next time the app starts it.
 
 ## 0.2.4 — 2026-11-30
 
