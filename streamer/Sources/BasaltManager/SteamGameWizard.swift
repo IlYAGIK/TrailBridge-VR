@@ -122,6 +122,8 @@ private enum SteamWizardPresentation {
         case "2858370": L(.wizardVoxelProjectNote)
         case "494150": L(.wizardThrillOfTheFightNote)
         case "546560": L(.wizardAlyxNote)
+        case "1540210": L(.wizardArizonaSunshine2Note)
+        case "2897700": L(.wizardArizonaSunshineRemakeNote)
         default: L(.wizardOtherNote)
         }
     }

@@ -461,6 +461,8 @@ final class StringsJA: LocalizationTable {
         .wizardVoxelProjectNote: "Mac mini M4とQuest 3で確認済み：ゲーム自身のOpenXRで起動し、9分間プレイ。",
         .wizardThrillOfTheFightNote: "Mac mini M4とQuest 3で確認済み：OpenCompositeでの戦闘、両目表示。TrailBridgeがゲームの描画設定を自動で変更します。変更しないと右目が黒くなります。",
         .wizardAlyxNote: "Mac mini M4とQuest 3で確認済み：OpenCompositeで序盤のチャプターをプレイ。ゲームの「OpenVRサポート」をオンにしてください。VRに必要な起動引数はTrailBridgeが自動で追加します。ロード画面のあとは毎回トリガーを押してください。ゲームは入力を待ちますが、案内は表示されません。",
+        .wizardArizonaSunshine2Note: "Mac mini M4とQuest 3で確認済み：OpenCompositeで起動してプレイ。",
+        .wizardArizonaSunshineRemakeNote: "Mac mini M4とQuest 3で確認済み：OpenCompositeで起動してプレイ。",
         .wizardOtherNote: "このゲームはTrailBridgeで未検証です。起動しなかったり、問題が発生する場合があります。",
         .wizardActivityInstaller: "Windowsインストーラが開きます。手順に従い、Steamの契約にご自身で同意してください。",
         .wizardActivityUpdating: "Steamの更新完了を待機しています。検証後にログイン画面が開きます。",

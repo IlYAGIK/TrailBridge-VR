@@ -461,6 +461,8 @@ final class StringsDE: LocalizationTable {
         .wizardVoxelProjectNote: "Auf Mac mini M4 und Quest 3 geprüft: Start und eine 9-minütige Sitzung über das eigene OpenXR des Spiels.",
         .wizardThrillOfTheFightNote: "Auf Mac mini M4 und Quest 3 geprüft: Kämpfe über OpenComposite, beide Augen. TrailBridge ändert die Darstellungseinstellung des Spiels selbst; ohne sie bleibt das rechte Auge schwarz.",
         .wizardAlyxNote: "Auf Mac mini M4 und Quest 3 geprüft: die ersten Kapitel über OpenComposite. Schalte „OpenVR-Unterstützung“ für das Spiel ein; die Startargumente für VR fügt TrailBridge selbst hinzu. Drücke nach jedem Ladebildschirm den Abzug: Das Spiel wartet darauf und zeigt den Hinweis nicht an.",
+        .wizardArizonaSunshine2Note: "Auf Mac mini M4 und Quest 3 geprüft: Start und Spiel über OpenComposite.",
+        .wizardArizonaSunshineRemakeNote: "Auf Mac mini M4 und Quest 3 geprüft: Start und Spiel über OpenComposite.",
         .wizardOtherNote: "Dieses Spiel wurde in TrailBridge nicht getestet. Es startet möglicherweise nicht oder macht Probleme.",
         .wizardActivityInstaller: "Das Windows-Installationsprogramm öffnet sich. Den Schritten folgen und die Steam-Vereinbarung selbst annehmen.",
         .wizardActivityUpdating: "Warten auf das Ende des Steam-Updates. Nach der Prüfung öffnet sich das Anmeldefenster.",

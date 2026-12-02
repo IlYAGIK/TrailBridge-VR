@@ -17,7 +17,7 @@
   <img alt="10 languages" src="https://img.shields.io/badge/languages-10-8957e5?labelColor=1b1b1f">
 </p>
 <p align="center">
-  <a href="#tested-setup"><img alt="Verified games: 20" src="https://img.shields.io/badge/verified%20games-20-ff5a1f?logo=steam&logoColor=white&labelColor=1b1b1f"></a>
+  <a href="#tested-setup"><img alt="Verified games: 22" src="https://img.shields.io/badge/verified%20games-22-ff5a1f?logo=steam&logoColor=white&labelColor=1b1b1f"></a>
   <img alt="OpenXR runtime" src="https://img.shields.io/badge/OpenXR-runtime-6e7681?labelColor=1b1b1f">
   <img alt="Wine 11.10" src="https://img.shields.io/badge/Wine-11.10-6e7681?labelColor=1b1b1f">
   <img alt="DXMT 0.80 fork" src="https://img.shields.io/badge/DXMT-0.80%20fork-6e7681?labelColor=1b1b1f">
@@ -114,6 +114,8 @@ on [BasaltVR](https://github.com/frenchbaguetteman/BasaltVR).
 | Voxel Project VR | The game's own OpenXR | |
 | The Thrill of the Fight - VR Boxing | OpenComposite (OpenVR) | TrailBridge VR switches the game to one render pass per eye; without it the right eye stays black. Needs TrailBridge VR 0.2.4 or later. |
 | Half-Life: Alyx | OpenComposite (OpenVR) | Turn on OpenVR support for the game; TrailBridge VR sets OpenComposite up as its OpenVR runtime and adds the VR launch arguments. After each loading screen, press the trigger: the game waits for it and does not show the prompt. Needs TrailBridge VR 0.2.4 or later. |
+| Arizona Sunshine® VR 2 | OpenComposite (OpenVR) | |
+| Arizona Sunshine® VR Remake | OpenComposite (OpenVR) | |
 
 Not tested: Macs with 8 GB or 16 GB of memory, other Mac models and other headsets. TrailBridge
 VR does not promise stable operation on them. Other games may work but are not verified.

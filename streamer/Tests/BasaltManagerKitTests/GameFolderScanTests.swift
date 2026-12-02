@@ -295,7 +295,8 @@ final class GameFolderScanTests: XCTestCase {
                         "electrician-simulator-vr", "tactical-assault-vr", "skyrim-vr", "gunman-contracts",
                         "beat-saber", "superhot-vr", "geronimo", "gorn", "gorn-2", "hard-bullet",
                         "paint-the-town-red-vr", "fruit-ninja-vr-2", "voxel-project-vr",
-                        "the-thrill-of-the-fight", "half-life-alyx"])
+                        "the-thrill-of-the-fight", "half-life-alyx", "arizona-sunshine-vr-2",
+                        "arizona-sunshine-vr-remake"])
         XCTAssertEqual(GameFolderScan.environmentName(for: "Blood Trail", taken: []), "blood-trail-2")
         XCTAssertEqual(GameFolderScan.environmentName(for: "BRUTALISTICK VR", taken: ["brutalistick-vr-2"]),
                        "brutalistick-vr-3")

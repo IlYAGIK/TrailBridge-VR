@@ -38,8 +38,9 @@ public struct SteamCatalogGame: Identifiable, Equatable, Sendable {
     public var verifiedIn: VerifiedMonth? = nil
     public var isVerified: Bool { appID != nil }
 
-    /// Every game in `verified` was checked in a headset in this month.
+    /// The months in which the games in `verified` were checked in a headset.
     static let november2026 = VerifiedMonth(year: 2026, month: 11)
+    static let december2026 = VerifiedMonth(year: 2026, month: 12)
 
     public static let verified: [Self] = [
         .init(id: "2669380", name: "BRUTALISTICK VR", appID: "2669380",
@@ -101,6 +102,10 @@ public struct SteamCatalogGame: Identifiable, Equatable, Sendable {
         // which OpenVR support does, and -vr, which the launch adds.
         .init(id: "546560", name: "Half-Life: Alyx", appID: "546560",
               environmentName: "half-life-alyx", needsOpenVR: true, verifiedIn: november2026),
+        .init(id: "1540210", name: "Arizona Sunshine® VR 2", appID: "1540210",
+              environmentName: "arizona-sunshine-vr-2", needsOpenVR: true, verifiedIn: december2026),
+        .init(id: "2897700", name: "Arizona Sunshine® VR Remake", appID: "2897700",
+              environmentName: "arizona-sunshine-vr-remake", needsOpenVR: true, verifiedIn: december2026),
     ]
     public static let other = Self(id: "other", name: "Another game", appID: nil,
         environmentName: nil, needsOpenVR: false)

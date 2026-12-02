@@ -390,17 +390,18 @@ final class SteamGameWizardTests: XCTestCase {
         XCTAssertEqual(SteamCatalogGame.verified.map(\.appID),
                        ["2669380", "1032430", "667970", "1592190", "629730", "3256020", "2314160",
                         "611670", "2421750", "620980", "617830", "2019620", "578620", "3391450",
-                        "1294760", "2474710", "1575520", "2858370", "494150", "546560"])
-        XCTAssertEqual(SteamCatalogGame.all.filter(\.isVerified).count, 20)
+                        "1294760", "2474710", "1575520", "2858370", "494150", "546560", "1540210",
+                        "2897700"])
+        XCTAssertEqual(SteamCatalogGame.all.filter(\.isVerified).count, 22)
         // These start their own OpenXR loader; the others need OpenComposite.
         XCTAssertEqual(SteamCatalogGame.verified.filter { !$0.needsOpenVR }.map(\.name),
                        ["BONELAB", "Electrician Simulator VR", "Tactical Assault VR",
                         "Gunman Contracts - Stand Alone", "Beat Saber", "GERONIMO", "HARD BULLET",
                         "Paint the Town Red VR", "Voxel Project VR"])
-        XCTAssertEqual(Set(SteamCatalogGame.verified.compactMap(\.environmentName)).count, 20)
-        XCTAssertTrue(SteamCatalogGame.verified.allSatisfy {
-            $0.verifiedIn == VerifiedMonth(year: 2026, month: 11)
-        })
+        XCTAssertEqual(Set(SteamCatalogGame.verified.compactMap(\.environmentName)).count, 22)
+        XCTAssertEqual(SteamCatalogGame.verified.map(\.verifiedIn),
+                       Array(repeating: VerifiedMonth(year: 2026, month: 11), count: 20)
+                           + Array(repeating: VerifiedMonth(year: 2026, month: 12), count: 2))
         XCTAssertNil(SteamCatalogGame.other.verifiedIn)
         XCTAssertEqual(VerifiedMonth(year: 2026, month: 11).text(locale: Locale(identifier: "en")),
                        "November 2026")
