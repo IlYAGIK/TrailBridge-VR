@@ -50,6 +50,7 @@ final class StringsIT: LocalizationTable {
         .modelGameFixSeparateEyePasses: "%1$@: ora ogni occhio viene disegnato in un passaggio separato, così l’occhio destro non resta nero (OpenVRSettings.asset; l’originale è conservato accanto)\n",
         .modelGameFixSinglePass: "%1$@: entrambi gli occhi vengono di nuovo disegnati in un solo passaggio, come previsto dal gioco (OpenVRSettings.asset; il file precedente è conservato accanto)\n",
         .modelGameFixFailed: "Impossibile applicare una correzione del gioco: %1$@\n",
+        .modelHostArialInstalled: "Il font Arial del Mac è stato copiato nell’ambiente perché i giochi Unity mostrino il testo (%1$@)\n",
         .uninstallSection: "Rimuovi TrailBridge VR",
         .uninstallHelp: "Rimuove tutto ciò che l’app ha messo su questo Mac (ambienti con i loro giochi, download, impostazioni, log e cache) e sposta l’app nel Cestino.",
         .uninstallButton: "Rimuovi TrailBridge VR…",

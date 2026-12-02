@@ -144,6 +144,14 @@ starts the explicit executable. Extra arguments after `--` are appended for that
 When launching Half-Life: Alyx, TrailBridge adds `-vr` unless `-vr` or `-novr` is already present.
 It also adds `-noasserts` and `-nopassiveasserts` when missing.
 
+Before each launch from the management app, TrailBridge copies the Mac's own Arial
+(`/System/Library/Fonts/Supplemental`, regular, bold, italic and bold italic) into the bottle's
+`C:\windows\Fonts` as `arial.ttf`, `arialbd.ttf`, `ariali.ttf` and `arialbi.ttf`, where a style is
+missing. Unity's built-in Arial carries no glyphs and Unity reads it from that folder, not from the
+font registry where Wine lists the Mac's fonts; without it VTOL VR shows its settings and several
+menus without labels. Fonts already in the folder, under either name, are left as they are. Arial
+is not distributed with TrailBridge.
+
 The generated OpenComposite ini must contain only options understood by the pinned OpenComposite
 build: it sets `initUsingVulkan=false`. Unknown options can abort initialization. Audio stays on
 the host BlackHole route: `--route-audio` sets and verifies the device's nominal sample rate

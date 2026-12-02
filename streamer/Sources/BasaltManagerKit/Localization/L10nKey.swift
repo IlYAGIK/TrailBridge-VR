@@ -47,6 +47,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case modelGameFixSeparateEyePasses
     case modelGameFixSinglePass
     case modelGameFixFailed
+    case modelHostArialInstalled
     case uninstallSection
     case uninstallHelp
     case uninstallButton

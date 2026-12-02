@@ -1598,6 +1598,20 @@ final class BasaltAppModel: ObservableObject {
             // of launch, then repair any DLL it replaced during that interval.
             try await waitForSteamUpdate(profile: profile, launchID: launchID)
             try ensureCurrent()
+            // Unity reads Arial from the bottle's Windows Fonts folder (see
+            // HostFonts). A copy that fails is reported, and the game still starts.
+            let fonts = await Task.detached {
+                Result { try manager.installHostFonts(profileName: profileName) }
+            }.value
+            try ensureCurrent()
+            switch fonts {
+            case .success(let copied):
+                if !copied.isEmpty {
+                    appendLog(L10n.string(.modelHostArialInstalled, copied.joined(separator: ", ")))
+                }
+            case .failure(let error):
+                appendLog(L10n.string(.modelGameFixFailed, error.localizedDescription))
+            }
             // Steam can restore its original DLL during an update or verification.
             let openVRProfile = try manager.loadProfile(profileName)
             if openVRProfile.gameRoot != nil || openVRProfile.openCompositeRuntimeArchitecture != nil {

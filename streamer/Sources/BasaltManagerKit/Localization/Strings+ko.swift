@@ -50,6 +50,7 @@ final class StringsKO: LocalizationTable {
         .modelGameFixSeparateEyePasses: "%1$@: 오른쪽 눈이 검게 나오지 않도록 두 눈을 각각 따로 그리게 설정했어요 (OpenVRSettings.asset, 원본은 옆에 보관)\n",
         .modelGameFixSinglePass: "%1$@: 게임의 원래 설정대로 두 눈을 한 번에 그리도록 되돌렸어요 (OpenVRSettings.asset, 이전 파일은 옆에 보관)\n",
         .modelGameFixFailed: "게임 수정을 적용하지 못했어요: %1$@\n",
+        .modelHostArialInstalled: "Unity 게임에 텍스트가 표시되도록 Mac의 Arial 글꼴을 환경에 복사했어요 (%1$@)\n",
         .uninstallSection: "TrailBridge VR 제거",
         .uninstallHelp: "앱이 이 Mac에 둔 모든 것(게임이 들어 있는 환경, 다운로드, 설정, 로그, 캐시)을 지우고 앱은 휴지통으로 옮겨요.",
         .uninstallButton: "TrailBridge VR 제거…",

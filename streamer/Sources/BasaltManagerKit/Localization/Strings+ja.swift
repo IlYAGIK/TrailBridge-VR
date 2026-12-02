@@ -50,6 +50,7 @@ final class StringsJA: LocalizationTable {
         .modelGameFixSeparateEyePasses: "%1$@：右目が黒くならないよう、両目を別々のパスで描画するよう設定しました（OpenVRSettings.asset、元のファイルは隣に保存）\n",
         .modelGameFixSinglePass: "%1$@：ゲーム本来の設定どおり、両目を1つのパスで描画するよう戻しました（OpenVRSettings.asset、変更前のファイルは隣に保存）\n",
         .modelGameFixFailed: "ゲームの修正を適用できませんでした：%1$@\n",
+        .modelHostArialInstalled: "Unityのゲームでテキストが表示されるよう、MacのArialフォントを環境にコピーしました（%1$@）\n",
         .uninstallSection: "TrailBridge VRの削除",
         .uninstallHelp: "アプリがこのMacに置いたもの（ゲームを含む環境、ダウンロード、設定、ログ、キャッシュ）をすべて削除し、アプリ本体をゴミ箱に移します。",
         .uninstallButton: "TrailBridge VRを削除…",

@@ -1449,6 +1449,18 @@ public final class BottleManager: @unchecked Sendable {
             fileManager: fileManager)
     }
 
+    /// Call before launch: copies the Mac's own Arial into the profile's
+    /// bottle where it is missing (see HostFonts) and returns the Windows
+    /// file names copied.
+    public func installHostFonts(profileName: String,
+                                 from source: URL = HostFonts.macFontsFolder) throws -> [String] {
+        let profile = try loadProfile(profileName)
+        let bottle = try loadBottle(profile.bottleName)
+        return try HostFonts.installArial(
+            intoPrefix: URL(fileURLWithPath: bottle.prefixPath, isDirectory: true),
+            from: source, fileManager: fileManager)
+    }
+
     private func validateOpenVRLocation(_ location: URL, prefix: URL) throws {
         let realPrefix = Self.realPath(of: prefix, fileManager: fileManager)
         guard Self.realPath(of: location, fileManager: fileManager).hasPrefix(realPrefix + "/") else {
