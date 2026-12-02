@@ -47,7 +47,7 @@ public struct SteamCatalogGame: Identifiable, Equatable, Sendable {
         .init(id: "1032430", name: "Blood Trail", appID: "1032430",
               environmentName: "blood-trail", needsOpenVR: true, verifiedIn: november2026),
         // VTOL VR draws both eyes in one pass; GameCompatibilityFix
-        // vtolVRSeparateEyePasses makes the right eye work.
+        // vtolVRSinglePass keeps that mode and its launch variable.
         .init(id: "667970", name: "VTOL VR", appID: "667970",
               environmentName: "vtol-vr", needsOpenVR: true, verifiedIn: november2026),
         // BONELAB runs its own OpenXR loader and needs no OpenComposite.

@@ -14,11 +14,12 @@ public enum GameCompatibilityFix: String, CaseIterable, Sendable {
     /// asks the Direct3D 11 layer to report render-target array indices from
     /// any shader (`launchEnvironment(forWindowsExecutable:)`), which keeps
     /// the right eye drawn.
-    case vtolVRSeparateEyePasses
+    case vtolVRSinglePass
 
     /// GORN 2 (Unity 2022.3) asks for the same single pass through OpenVR,
-    /// and its right eye stays black through TrailBridge too. See
-    /// `setStereoRenderingModeToMultiPass` for why.
+    /// and its right eye stays black through TrailBridge, so it is switched
+    /// to a separate pass per eye. See `setStereoRenderingMode` for what is
+    /// known about the cause.
     case gorn2SeparateEyePasses
 
     /// The Thrill of the Fight (Unity 2021.3) asks for the same single pass
@@ -28,7 +29,7 @@ public enum GameCompatibilityFix: String, CaseIterable, Sendable {
     /// The name of the game shown in the session log.
     public var gameName: String {
         switch self {
-        case .vtolVRSeparateEyePasses: "VTOL VR"
+        case .vtolVRSinglePass: "VTOL VR"
         case .gorn2SeparateEyePasses: "GORN 2"
         case .thrillOfTheFightSeparateEyePasses: "The Thrill of the Fight"
         }
@@ -38,7 +39,7 @@ public enum GameCompatibilityFix: String, CaseIterable, Sendable {
     /// `<name>_Data` holds its data.
     private var unityPlayerName: String {
         switch self {
-        case .vtolVRSeparateEyePasses: "VTOLVR"
+        case .vtolVRSinglePass: "VTOLVR"
         case .gorn2SeparateEyePasses: "GORN2"
         case .thrillOfTheFightSeparateEyePasses: "The Thrill Of The Fight"
         }
@@ -48,7 +49,7 @@ public enum GameCompatibilityFix: String, CaseIterable, Sendable {
     /// eye, 1 single-pass instanced.
     var stereoRenderingMode: Int {
         switch self {
-        case .vtolVRSeparateEyePasses: 1
+        case .vtolVRSinglePass: 1
         case .gorn2SeparateEyePasses, .thrillOfTheFightSeparateEyePasses: 0
         }
     }
@@ -174,21 +175,15 @@ public enum GameCompatibilityFix: String, CaseIterable, Sendable {
     /// a slice per eye and submits that texture for both eyes. Through
     /// TrailBridge the right eye of VTOL VR, GORN 2 and The Thrill of the
     /// Fight, all on Unity's built-in render pipeline, stays black in that
-    /// mode, and a separate pass per eye shows both eyes. Which step loses
-    /// the second slice is not confirmed: the Direct3D 11 layer reports that
-    /// only a geometry shader can choose the render-target slice (DXMT fork
-    /// patch 0004), which may turn Unity's single pass off, and OpenComposite
-    /// may copy a slice of a multisampled texture that was never resolved.
-    /// VTOL VR's right eye also stays black on Quest setups streamed by ALVR
-    /// or Virtual Desktop. BRUTALISTICK VR, on Unity's Universal Render
-    /// Pipeline, shows both eyes in single-pass mode.
-    static func setStereoRenderingModeToMultiPass(in settings: URL,
-                                                  fileManager: FileManager) throws -> Bool {
-        try setStereoRenderingMode(to: 0, in: settings, fileManager: fileManager)
-    }
-
-    /// Writes `mode` on the `StereoRenderingMode` line; see
-    /// `setStereoRenderingModeToMultiPass`.
+    /// mode, and a separate pass per eye shows both eyes. The Direct3D 11
+    /// layer reports that only a geometry shader can choose the
+    /// render-target slice (DXMT fork patch 0004) unless
+    /// DXMT_BASALT_ARRAY_INDEX_FROM_ANY_SHADER is 1. With that variable
+    /// VTOL VR shows both eyes in single-pass mode; GORN 2 and The Thrill of
+    /// the Fight were not tried with it. VTOL VR's right eye also stays
+    /// black on Quest setups streamed by ALVR or Virtual Desktop.
+    /// BRUTALISTICK VR, on Unity's Universal Render Pipeline, shows both
+    /// eyes in single-pass mode without the variable.
     static func setStereoRenderingMode(to mode: Int, in settings: URL,
                                        fileManager: FileManager) throws -> Bool {
         let values = try settings.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey])

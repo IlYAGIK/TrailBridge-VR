@@ -27,7 +27,7 @@ final class GameCompatibilityFixTests: XCTestCase {
         let root = try vtolFolder(settings: separate)
         let settings = settingsURL(in: root)
 
-        XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root), [.vtolVRSeparateEyePasses])
+        XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root), [.vtolVRSinglePass])
         XCTAssertEqual(try Data(contentsOf: settings), shipped,
                        "only the number changes; CRLF line endings and other lines stay")
         XCTAssertEqual(try Data(contentsOf: settings.appendingPathExtension("basalt-original")), separate)
@@ -251,7 +251,7 @@ final class GameCompatibilityFixTests: XCTestCase {
     }
 
     func testEachGameNamesItselfInTheSessionLog() {
-        XCTAssertEqual(GameCompatibilityFix.vtolVRSeparateEyePasses.gameName, "VTOL VR")
+        XCTAssertEqual(GameCompatibilityFix.vtolVRSinglePass.gameName, "VTOL VR")
         XCTAssertEqual(GameCompatibilityFix.gorn2SeparateEyePasses.gameName, "GORN 2")
     }
 
@@ -297,7 +297,7 @@ final class GameCompatibilityFixTests: XCTestCase {
             executable: #"C:\Games\VTOL VR\VTOLVR.exe"#))
 
         XCTAssertEqual(try manager.applyGameCompatibilityFixes(profileName: "vtol"),
-                       [.vtolVRSeparateEyePasses])
+                       [.vtolVRSinglePass])
         XCTAssertTrue(try String(contentsOf: settingsURL(in: game), encoding: .utf8)
             .hasPrefix("StereoRenderingMode: 1\r\n"))
         XCTAssertEqual(try manager.applyGameCompatibilityFixes(profileName: "no-folder"), [],

@@ -2,6 +2,12 @@
 
 All notable changes to TrailBridge VR are documented here.
 
+## Unreleased
+
+- VTOL VR keeps the single render pass it ships with, and its clouds stay behind the cockpit.
+  With one render pass per eye the clouds were drawn over the cockpit. Both eyes are still drawn.
+  A game that an earlier version switched is set back at the next launch.
+
 ## 0.2.4 — 2026-11-30
 
 - OpenVR Support installs OpenComposite as the bottle's runtime when a game such as Half-Life:
